@@ -62,7 +62,7 @@ Dead ends, so they aren't retried: `C7EC` (an animation counter, 6→0 every 3 f
 
 ## Teleporting
 
-Writing `C780/C782` works for short hops. A jump of a few hundred pixels outruns the camera, and the game then despawns the player. The warp (`--warp col,row`, or clicking the level map in the F2 viewer) moves the anchor 4 px per frame toward the target.
+Writing `C780/C782` alone works for short hops. Further away, the camera, which eases toward its own position at about 1–2 px per frame, is left behind. Objects outside the camera view are frozen and hidden, so the player vanishes until it catches up. The warp (`--warp col,row`, or clicking the level map in the F2 viewer) therefore sets the player **and** the camera together for 20 frames. The camera is the map pointer `C117/C118`, the fine scroll in the low nibbles of `C119/C11A`, and its world position at `FF9F/FFA0` (X) and `FFA1/FFA2` (Y). The game redraws the playfield from the map pointer every frame, so this is safe.
 
 The game never pushes the player out of solid tiles. Placed inside a pillar, Tommy stays there.
 ## Not found yet

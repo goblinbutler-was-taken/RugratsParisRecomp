@@ -166,6 +166,7 @@ static void on_log_line(wchar_t *w)
         {L"downloading", 8, NULL},
         {L"== Configuring", 25, L"Building the tracer…"},
         {L"== Tracing", 40, L"Tracing the game to discover its code…"},
+        {L"== Using the shipped", 40, L"Using the shipped code addresses…"},
         {L"== Recompiling", 70, L"Recompiling SM83 machine code to C…"},
         {L"== Building RugratsParis", 80, L"Compiling the native game…"},
         {L"== Verifying", 92, L"Verifying against the interpreter…"},

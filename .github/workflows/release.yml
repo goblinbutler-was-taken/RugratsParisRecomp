@@ -56,6 +56,8 @@ jobs:
           cheats). For the natively recompiled build, use the source kit and build.ps1.
           https://github.com/$env:GITHUB_REPOSITORY
           "@ | Set-Content dist/play/README.txt
+          # fixed old timestamps: zip entries store local time, so runner (UTC) times would be in the future west of UTC
+          Get-ChildItem dist/play -Recurse -File | ForEach-Object { $_.LastWriteTime = [datetime]'2020-01-01' }
           Compress-Archive -Path dist/play/* -DestinationPath "RugratsParis-$ver-windows-x64-interpreter.zip"
           # build kit: repo + SameBoy submodule sources under ONE top-level folder, no .git,
           # no tools/build output. Unzip and run: build.ps1 -Rom <rom> -NoPrompt
@@ -67,6 +69,7 @@ jobs:
           Get-ChildItem $kit -Recurse -Force -Filter .git | Remove-Item -Recurse -Force
           Remove-Item "$kit/third_party/SameBoy/.github" -Recurse -Force   # SameBoy's CI test ROMs: not needed, and the kit carries no ROMs
           if (Get-ChildItem $kit -Recurse -Include *.gb, *.gbc) { throw 'ROM file in kit' }
+          Get-ChildItem $kit -Recurse -File -Force | ForEach-Object { $_.LastWriteTime = [datetime]'2020-01-01' }
           Compress-Archive -Path $kit -DestinationPath "RugratsParisRecomp-$ver-windows-x64.zip"
           Get-ChildItem *.zip | Format-Table Name, Length
 

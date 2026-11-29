@@ -68,6 +68,22 @@ $python = (Resolve-Path "$ToolsDir\python-3.12.10-embed-amd64\python.exe").Path
 $env:PATH = "$llvm\bin;$(Split-Path $ninja);$env:SystemRoot\System32;$env:SystemRoot"
 Write-Host "cmake:  $CMake`nclang:  $llvm`nSDL2:   $sdl`npython: $python"
 
+# ---------- clock skew guard ----------
+# Zip tools store local times; a kit zipped on a UTC machine and unpacked west of UTC
+# gets files dated in the future, and ninja then regenerates forever
+# ("build.ninja still dirty after 100 tries"). Clamp anything in the future to now.
+$now = Get-Date
+$skewed = 0
+foreach ($dir in @($root) + @('runtime', 'tools', 'setup', 'cmake', 'data', 'third_party') | ForEach-Object { if ($_ -eq $root) { $_ } else { Join-Path $root $_ } }) {
+    if (-not (Test-Path $dir)) { continue }
+    $items = if ($dir -eq $root) { Get-ChildItem $dir -File -Force } else { Get-ChildItem $dir -Recurse -File -Force }
+    foreach ($f in $items) { if ($f.LastWriteTime -gt $now) { $f.LastWriteTime = $now; $skewed++ } }
+}
+foreach ($inc in @("$sdl\..\include", "$sdl\include")) {
+    if (Test-Path $inc) { Get-ChildItem $inc -Recurse -File | Where-Object { $_.LastWriteTime -gt $now } | ForEach-Object { $_.LastWriteTime = $now; $skewed++ } }
+}
+if ($skewed) { Write-Host "fixed $skewed file(s) dated in the future (zip time-zone skew)" }
+
 # ---------- configure ----------
 $seeds = "$root\data\code-seeds.txt"
 $useSeeds = (Test-Path $seeds) -and -not $Retrace -and ($sha -eq $expectedSha1)

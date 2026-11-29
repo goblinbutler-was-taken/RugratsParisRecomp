@@ -318,7 +318,7 @@ void tools_shutdown(void)
    writes memory through the same path, so this works in both builds. The callback is
    only installed while a cheat is on, so normal runs stay frame-identical. */
 tools_cheats_t cheats;
-static int warp_active; static int warp_x, warp_y;
+static int warp_active; static int warp_x, warp_y, warp_hold;
 
 static bool cheat_write_cb(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
 {
@@ -337,7 +337,7 @@ void tools_cheats_update(void)
 
 /* Warp: walk the player's anchor (C780 X, C782 Y) toward a target a few pixels per
    frame. A single big jump breaks the game's object streaming; small steps don't. */
-void tools_warp_to(int anchor_x, int anchor_y) { warp_x = anchor_x; warp_y = anchor_y; warp_active = 1; }
+void tools_warp_to(int anchor_x, int anchor_y) { warp_x = anchor_x; warp_y = anchor_y; warp_active = 1; warp_hold = 20; }
 
 void tools_warp_to_cell(unsigned col, unsigned row)
 {
@@ -364,21 +364,40 @@ static void timer_cheat_frame(void)
     memcpy(timer_snap, cur, 5); timer_have = true;
 }
 
+/* Put the camera (map address of the top-left metatile, C117/C118; fine scroll in the
+   low nibbles of C11A/C119) around the player's target cell. The game redraws the
+   whole playfield from this pointer every frame, so this is safe. */
+static void warp_camera(const level_info_t *li, int col, int row)
+{
+    int cc = col - 4, cr = row - 5;
+    if (cc > (int)li->width - 11) cc = li->width - 11;
+    if (cr > (int)li->rows - 9) cr = li->rows - 9;
+    if (cc < 0) cc = 0;
+    if (cr < 0) cr = 0;
+    uint16_t a = li->row0 + cr * li->width + cc;
+    GB_write_memory(R, 0xC117, a & 0xFF);
+    GB_write_memory(R, 0xC118, a >> 8);
+    GB_write_memory(R, 0xC119, R->ram[0x119] & 0xF0);
+    GB_write_memory(R, 0xC11A, R->ram[0x11A] & 0xF0);
+    /* the camera's own world position, which it otherwise eases back toward:
+       FF9F/FFA0 = X, FFA1/FFA2 = Y in pixels */
+    uint16_t px = cc * 16, py = cr * 16;
+    GB_write_memory(R, 0xFF9F, px & 0xFF); GB_write_memory(R, 0xFFA0, px >> 8);
+    GB_write_memory(R, 0xFFA1, py & 0xFF); GB_write_memory(R, 0xFFA2, py >> 8);
+}
+
 void tools_frame(void)
 {
     timer_cheat_frame();
     if (!warp_active) return;
     level_info_t li;
     if (!level_info(&li)) { warp_active = 0; return; }
-    int x = R->ram[0x780] | R->ram[0x781] << 8, y = R->ram[0x782] | R->ram[0x783] << 8;
-    if ((int16_t)x == warp_x && (int16_t)y == warp_y) { warp_active = 0; return; }
-    int dx = warp_x - (int16_t)x, dy = warp_y - (int16_t)y;
-    /* 4 px/frame: faster than this outruns the camera and the game despawns the player */
-    if (dx > 4) dx = 4; if (dx < -4) dx = -4;
-    if (dy > 4) dy = 4; if (dy < -4) dy = -4;
-    x = (uint16_t)((int16_t)x + dx); y = (uint16_t)((int16_t)y + dy);
+    /* jump the player and the camera together, then pin the player for a second so the
+       game's object/scroll state settles around him */
+    int x = warp_x & 0xFFFF, y = warp_y & 0xFFFF;
     GB_write_memory(R, 0xC780, x & 0xFF); GB_write_memory(R, 0xC781, x >> 8);
     GB_write_memory(R, 0xC782, y & 0xFF); GB_write_memory(R, 0xC783, y >> 8);
+    warp_camera(&li, (warp_x + 64) / 16, (warp_y + 48) / 16);
+    if (--warp_hold <= 0) warp_active = 0;
 }
-
 bool tools_warping(void) { return warp_active; }
