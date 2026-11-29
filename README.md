@@ -31,7 +31,7 @@ What still runs in the interpreter: the boot ROM; `HALT`/`STOP` (they do nothing
 [**Releases**](https://github.com/goblinbutler-was-taken/RugratsParisRecomp/releases) are built by GitHub Actions on every `v*` tag:
 
 * **`…-windows-x64-interpreter.zip`**: ready to play with your own ROM. It runs the game through SameBoy's interpreter and includes every tool below (collision overlay, level viewer, save states, rewind, cheats). It contains no game code, which is why it can be distributed.
-* **`RugratsParisRecomp-<version>-windows-x64.zip`**: the build kit, meaning this repository with SameBoy bundled under one top-level folder. Unzip it and double-click **`Setup.exe`**: pick or drop in your ROM (it checks the SHA-1), press Build, watch the progress, then press Play. Or run `build.ps1 -Rom <your ROM> -NoPrompt` (unattended: no prompts or windows; exit code 0 only when `build\RugratsParis.exe` exists). Launchers such as Recompendium use exactly this.
+* **`RugratsParisRecomp-<version>-windows-x64.zip`**: the build kit, meaning this repository with SameBoy bundled under one top-level folder. Unzip it and double-click **`Setup.exe`**: pick or drop in your ROM (it checks the SHA-1), press Build, watch the progress, then press Play. Or run `build.ps1 -Rom <your ROM> -NoPrompt` (unattended: no prompts or windows; exit code 0 only when `build\RugratsParis.exe` exists). Launchers such as Recompendium use exactly this. For [RecompLauncher](https://recomplauncher.com) the kit includes a `recomplauncher.json`: it asks for the ROM, runs `Setup.exe --prepare <rom>` (the same build, no window), then starts `build\RugratsParis.exe <rom> --data {data}`.
 
 The **natively recompiled** exe is never offered as a download, because it contains the game's code translated to C. You build it on your machine from your own ROM.
 
@@ -70,7 +70,7 @@ The first build takes a minute or two, mostly downloading the tools. The code ad
 | F4 | info panel: fps, recompiled share, level map, camera metatile, banks |
 | F8 | **collision overlay**: red solid, green one-way platform, blue slope, other colours for special tiles (ladders, switches, hazards) |
 | F9 / F10 | hide sprites / hide background |
-| F5 / F7, 1–9 | save / load state, pick a slot (saved in `states\` next to the exe) |
+| F5 / F7, 1–9 | save / load state, pick a slot (saved in `states\` next to the exe, or in `--data DIR` / `RECOMPLAUNCHER_DATA` when set) |
 | hold R | rewind (up to 60 s) |
 | F6 | cheats on/off: infinite energy, frozen timer, plus your `cheats.txt` codes |
 | F12 | screenshot (saved in `screenshots\`) |

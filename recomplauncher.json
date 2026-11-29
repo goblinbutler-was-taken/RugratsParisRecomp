@@ -1,0 +1,29 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Rugrats in Paris: The Movie Recomp",
+  "repo": "goblinbutler-was-taken/RugratsParisRecomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Rugrats in Paris - The Movie (USA) Game Boy Color ROM (.gbc)",
+      "role": "game",
+      "formats": [{ "type": "file", "extensions": ["gbc"] }],
+      "dumps": [{ "name": "USA", "crc32": "8b195237", "size": 1048576 }]
+    }
+  ],
+  "prepare": {
+    "label": "Recompiling the game from your ROM (about 300 MB of build tools on the first run)",
+    "program": ["Setup.exe"],
+    "args": ["--prepare", "{input:game}"],
+    "done": ["{install}/build/RugratsParis.exe"]
+  },
+  "start": {
+    "program": ["build/RugratsParis.exe"],
+    "args": ["{input:game}", "--data", "{data}"]
+  },
+  "saves": ["{data}/states", "{data}/cheats.txt"],
+  "system": {
+    "windows": { "version": "10" }
+  }
+}

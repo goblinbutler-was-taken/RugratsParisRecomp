@@ -307,6 +307,34 @@ static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProcW(w, msg, wp, lp);
 }
 
+/* Setup.exe --prepare <rom>: no window; runs build.ps1 -NoPrompt with its output on our
+   stdout and returns its exit code (for launchers such as RecompLauncher). */
+static int prepare_mode(const wchar_t *rom)
+{
+    wchar_t ps[MAX_PATH], cmdline[4 * MAX_PATH];
+    GetEnvironmentVariableW(L"SystemRoot", ps, MAX_PATH);
+    wcscat(ps, L"\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+    swprintf(cmdline, 4 * MAX_PATH, L"\"%ls\" -NoProfile -ExecutionPolicy Bypass -File \"%ls\\build.ps1\" -Rom \"%ls\" -NoPrompt",
+             ps, base_dir, rom);
+    STARTUPINFOW si = {sizeof si};
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE), err = GetStdHandle(STD_ERROR_HANDLE);
+    if (out && out != INVALID_HANDLE_VALUE) {
+        si.dwFlags |= STARTF_USESTDHANDLES;
+        si.hStdOutput = out;
+        si.hStdError = (err && err != INVALID_HANDLE_VALUE) ? err : out;
+        si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    }
+    PROCESS_INFORMATION pi;
+    if (!CreateProcessW(NULL, cmdline, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, base_dir, &si, &pi)) return 1;
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
+    return (int)code;
+}
+
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
 {
     (void)prev;
@@ -326,6 +354,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show)
         wchar_t *s = wcsrchr(up, L'\\');
         if (s) { *s = 0; swprintf(probe, MAX_PATH, L"%ls\\build.ps1", up); if (GetFileAttributesW(probe) != INVALID_FILE_ATTRIBUTES) wcscpy(base_dir, up); }
     }
+    if (argc >= 3 && !wcscmp(argv[1], L"--prepare")) return prepare_mode(argv[2]);
     NONCLIENTMETRICSW ncm = {sizeof ncm};
     SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof ncm, &ncm, 0);
     ui_font = CreateFontIndirectW(&ncm.lfMessageFont);

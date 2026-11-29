@@ -84,6 +84,25 @@ foreach ($inc in @("$sdl\..\include", "$sdl\include")) {
 }
 if ($skewed) { Write-Host "fixed $skewed file(s) dated in the future (zip time-zone skew)" }
 
+# ---------- new kit over an old build ----------
+# Release zips stamp every file with a fixed old date, so after unpacking a newer kit over
+# an existing build\ the changed sources look OLDER than the objects and ninja would skip
+# them. Fingerprint the sources; when they changed since the last build, touch them all.
+$srcList = @('CMakeLists.txt', 'tools\recomp.py') | ForEach-Object { Get-Item (Join-Path $root $_) -ErrorAction SilentlyContinue }
+foreach ($d in 'runtime', 'setup', 'cmake', 'third_party\SameBoy\Core') {
+    if (Test-Path (Join-Path $root $d)) { $srcList += Get-ChildItem (Join-Path $root $d) -Recurse -File }
+}
+$sha256 = [Security.Cryptography.SHA256]::Create()
+$fp = ($srcList | Sort-Object FullName | ForEach-Object {
+    $_.FullName.Substring($root.Length) + ':' + (($sha256.ComputeHash([IO.File]::ReadAllBytes($_.FullName)) | ForEach-Object { $_.ToString('x2') }) -join '')
+}) -join "`n"
+$fp = (($sha256.ComputeHash([Text.Encoding]::UTF8.GetBytes($fp)) | ForEach-Object { $_.ToString('x2') }) -join '')
+$fpFile = "$build\kit-sources.sha256"
+if ((Test-Path $build) -and (-not (Test-Path $fpFile) -or (Get-Content $fpFile -Raw).Trim() -ne $fp)) {
+    Write-Host "sources changed since the last build: rebuilding everything"
+    foreach ($f in $srcList) { $f.LastWriteTime = $now }
+}
+
 # ---------- configure ----------
 $seeds = "$root\data\code-seeds.txt"
 $useSeeds = (Test-Path $seeds) -and -not $Retrace -and ($sha -eq $expectedSha1)
@@ -116,7 +135,7 @@ else {
     }
     $covFiles = @(Get-ChildItem $covDir -Filter *.txt | ForEach-Object FullName)
 }
-if (Test-Path "$build\coverage-play.txt") { $covFiles += "$build\coverage-play.txt" }
+foreach ($cp in @("$build\coverage-play.txt", $(if ($env:RECOMPLAUNCHER_DATA) { Join-Path $env:RECOMPLAUNCHER_DATA 'coverage-play.txt' }))) { if ($cp -and (Test-Path $cp)) { $covFiles += $cp } }
 if (-not $covFiles) { throw 'no coverage files' }
 
 # ---------- recompile ----------
@@ -138,5 +157,6 @@ if ($Verify) {
     & "$root\tools\verify.ps1" -Rom $Rom -Frames 20000 -FuzzFrom 2400 -Seed 3
 }
 if (-not (Test-Path "$build\RugratsParis.exe")) { Write-Host 'build failed: RugratsParis.exe was not produced' -ForegroundColor Red; exit 1 }
+Set-Content -Path $fpFile -Value $fp -Encoding ASCII
 Step "Done: $build\RugratsParis.exe"
 exit 0

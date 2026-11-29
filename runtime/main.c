@@ -37,6 +37,7 @@ static const char *opt_load_state, *opt_save_state, *opt_dump_ram;
 static long opt_dump_every = 1;
 static const char *opt_read_trace;
 static bool opt_cheats;
+static const char *opt_data;
 static long opt_warp_col = -1, opt_warp_row = -1, opt_warp_at = 10;
 /* --watch LO-HI (repeatable, interpreter mode): log writes to RAM ranges with the writing PC */
 static uint16_t watch_lo[16], watch_hi[16]; static int n_watch; static FILE *watch_log; static long watch_from;
@@ -245,6 +246,9 @@ static void sample_cb(GB_gameboy_t *gb, GB_sample_t *s)
 
 /* ---------- ROM ---------- */
 static char exe_dir[1024];
+/* where the game writes (states, screenshots, cheats.txt, coverage-play.txt): --data DIR,
+   else RECOMPLAUNCHER_DATA (set by RecompLauncher), else next to the exe */
+static char data_dir[1024];
 
 static char *read_ini_rom(void)
 {
@@ -288,6 +292,7 @@ static void usage(void)
         "  --fuzz-from N        random input from frame N (coverage runs)\n"
         "  --seed N             fuzz seed\n"
         "  --scale N            window scale (default 4)\n"
+        "  --data DIR           where states, screenshots, cheats.txt go (default: RECOMPLAUNCHER_DATA, else next to the exe)\n"
         "  --overlay LIST       collision,sprites overlays (also in screenshots)\n"
         "  --load-state FILE / --save-state FILE   load at start / save at exit\n"
         "  --dump-ram PREFIX    dump WRAM+HRAM every --dump-every N frames\n"
@@ -320,6 +325,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--overlay")) tools_parse_overlays(NEXT());
         else if (!strcmp(a, "--poke")) parse_poke(NEXT());
         else if (!strcmp(a, "--cheats")) opt_cheats = true;
+        else if (!strcmp(a, "--data")) opt_data = NEXT();
         else if (!strcmp(a, "--cheat")) { const char *s = NEXT(); if (strstr(s, "energy")) cheats.energy = true; if (strstr(s, "timer")) cheats.timer = true; }
         else if (!strcmp(a, "--warp")) { unsigned col, row; if (sscanf(NEXT(), "%u,%u", &col, &row) == 2) { opt_warp_col = col; opt_warp_row = row; } }
         else if (!strcmp(a, "--warp-at")) opt_warp_at = atol(NEXT());
@@ -338,6 +344,15 @@ int main(int argc, char **argv)
 
     char *base = SDL_GetBasePath();
     if (base) { snprintf(exe_dir, sizeof exe_dir, "%s", base); SDL_free(base); }
+    {
+        const char *d = opt_data ? opt_data : getenv("RECOMPLAUNCHER_DATA");
+        if (d && *d) {
+            size_t n = strlen(d);
+            snprintf(data_dir, sizeof data_dir, "%s%s", d, (d[n - 1] == '\\' || d[n - 1] == '/') ? "" : "\\");
+            _mkdir(d);
+        }
+        else snprintf(data_dir, sizeof data_dir, "%s", exe_dir);
+    }
     if (!opt_rom) opt_rom = read_ini_rom();
     if (!opt_rom) fatal("No ROM given. Pass the path to your own 'Rugrats in Paris - The Movie' (USA) .gbc dump,\n"
                         "or put rom=<path> in RugratsParis.ini next to the exe.");
@@ -409,7 +424,7 @@ int main(int argc, char **argv)
     if (!opt_headless) {
         GB_set_rewind_length(R, 60);
         char path[1100];
-        snprintf(path, sizeof path, "%scheats.txt", exe_dir);
+        snprintf(path, sizeof path, "%scheats.txt", data_dir);
         FILE *cf = fopen(path, "r");
         if (cf) {
             char line[256];
@@ -465,7 +480,7 @@ int main(int argc, char **argv)
                 }
                 else if (k == SDLK_F5 || k == SDLK_F7) {
                     char dir[1100], path[1200];
-                    snprintf(dir, sizeof dir, "%sstates", exe_dir);
+                    snprintf(dir, sizeof dir, "%sstates", data_dir);
                     _mkdir(dir);
                     snprintf(path, sizeof path, "%s\\slot%d.state", dir, slot);
                     int err = k == SDLK_F5 ? GB_save_state(R, path) : GB_load_state(R, path);
@@ -483,7 +498,7 @@ int main(int argc, char **argv)
                 }
                 else if (k == SDLK_F12) {
                     char dir[1100], path[1200];
-                    snprintf(dir, sizeof dir, "%sscreenshots", exe_dir);
+                    snprintf(dir, sizeof dir, "%sscreenshots", data_dir);
                     _mkdir(dir);
                     snprintf(path, sizeof path, "%s\\shot_%llu.bmp", dir, (unsigned long long)frame_count);
                     write_bmp(path, frame_out);
@@ -573,7 +588,7 @@ int main(int argc, char **argv)
     else if (!rc_interp_only && rc_block_count && rc_count_seen()) {
         /* ROM code that had to be interpreted while playing: feed it back to the next build */
         char path[1100];
-        snprintf(path, sizeof path, "%scoverage-play.txt", exe_dir);
+        snprintf(path, sizeof path, "%scoverage-play.txt", data_dir);
         rc_write_coverage(path, true);
     }
     fprintf(stderr, "frames=%llu blocks=%llu interp_steps=%llu rom_interp_instr=%llu ram_instr=%llu misses=%llu\n",
