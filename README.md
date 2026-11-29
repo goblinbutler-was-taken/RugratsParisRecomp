@@ -17,7 +17,7 @@ The game's SM83 machine code is translated to C ahead of time and compiled with 
 | Boots to the title screen in a window | ✅ |
 | Full-speed gameplay (menus, minigames, Reptar-bot stages, plane stage) | ✅ |
 | Recompiled output identical to the interpreter (screen + all RAM, every frame) | ✅ 6,000 idle frames + 20,000 and 30,000 frames of randomised play |
-| Share of traced ROM instructions that are recompiled | **100 %** (22,476 instructions, 5,146 blocks) |
+| Share of traced ROM instructions that are recompiled | **100 %** (6,369 blocks) |
 | Interpreter fallback for anything not recompiled | ✅ logs it so the next build covers it |
 | Keyboard + game controller, integer-scaled window, fullscreen, fast-forward | ✅ |
 | Audio | ✅ |
@@ -50,7 +50,7 @@ cd RugratsParisRecomp
 .\build\RugratsParis.exe
 ```
 
-The first build takes a couple of minutes: a minute or two of headless tracing, a few seconds of recompiling and about a minute of compiling. Later `.\build.ps1` runs reuse the ROM path saved in `build\RugratsParis.ini`. Add `-Verify` to finish with the differential test against the interpreter.
+The first build takes a minute or two, mostly downloading the tools. The code addresses the recompiler needs ship in `data/code-seeds.txt` (addresses only, no game bytes), so setup skips tracing. `-Retrace` rediscovers them from your ROM instead. Later `.\build.ps1` runs reuse the ROM path saved in `build\RugratsParis.ini`. Add `-Verify` to finish with the differential test against the interpreter.
 
 ## Controls
 
@@ -111,7 +111,7 @@ Tested so far: dropping through the one-way starting floor doesn't work with nor
                     + SameBoy core (PPU, APU, timers, DMA, MBC5, interpreter)
 ```
 
-**1. Code discovery ("tracing").** A Game Boy ROM mixes code and data (graphics, music, maps) with nothing marking which is which. Much of this game's code is only reachable through jump tables and computed jumps (`jp hl`), whose targets exist only at run time. Static disassembly from the entry points finds about 330 blocks; tracing adds about 4,800. The build first runs the game in an interpreter-only build (`RugratsParis_trace.exe`), headless at several times real-time speed. That includes an idle run through the attract mode and credits, plus several runs of random input that reach the menus, minigames and stages. Each run records every ROM address the CPU executed, together with the active MBC5 bank, and marks the ones it reached by a jump. Those become the seeds. `recomp.py` then follows control flow statically from the seeds and the interrupt and `RST` vectors to find more code. It also tracks simple `ld a,N / ld ($2000),a` bank switches to resolve far calls.
+**1. Code discovery ("tracing").** A Game Boy ROM mixes code and data (graphics, music, maps) with nothing marking which is which. Much of this game's code is only reachable through jump tables and computed jumps (`jp hl`), whose targets exist only at run time. Static disassembly from the entry points finds about 300 blocks; tracing adds about 6,000. The trace results ship as `data/code-seeds.txt` (13 runs: idle plus 12 random-input runs of 40,000 frames), so installs don't repeat them. The build first runs the game in an interpreter-only build (`RugratsParis_trace.exe`), headless at several times real-time speed. That includes an idle run through the attract mode and credits, plus several runs of random input that reach the menus, minigames and stages. Each run records every ROM address the CPU executed, together with the active MBC5 bank, and marks the ones it reached by a jump. Those become the seeds. `recomp.py` then follows control flow statically from the seeds and the interrupt and `RST` vectors to find more code. It also tracks simple `ld a,N / ld ($2000),a` bank switches to resolve far calls.
 
 **2. Recompiler.** Each *block* is a run of instructions at a given (bank, address), and becomes a C function. A block ends at an unconditional jump, call, return or another block's entry. Because ROM never changes, a block is a correct translation of its bytes however it was found; discovery only decides how much is covered. Each instruction is emitted as calls to small inline helpers. These mirror SameBoy's `sm83_cpu.c` M-cycle by M-cycle: opcode fetch, operand fetch, the read/write timing including SameBoy's write-conflict handling, and the internal cycles. Self-loops become `goto`s, and flags are computed exactly as SameBoy computes them. `EI` is compiled with its one-instruction delay. After each instruction the code checks for a pending interrupt. Code running from a switchable bank checks after a write whether the bank changed under it.
 

@@ -448,6 +448,8 @@ def load_coverage(paths):
     for p in paths:
         with open(p) as f:
             for line in f:
+                if line.startswith('#'):
+                    continue
                 parts = line.split()
                 if len(parts) != 3:
                     continue

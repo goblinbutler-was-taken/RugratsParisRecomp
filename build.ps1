@@ -4,7 +4,8 @@
 
 .DESCRIPTION
   1. configures CMake and builds the interpreter-only tracer
-  2. runs the tracer headless (idle + scripted-random input) to discover the game's code
+  2. uses the shipped code addresses (data\code-seeds.txt) - or, with -Retrace or for another ROM,
+     runs the tracer headless (idle + scripted-random input) to discover the game's code
   3. runs tools/recomp.py: SM83 machine code -> C (written to generated/, never committed)
   4. builds RugratsParis.exe from the generated C + the SameBoy-based runtime
   5. writes build/RugratsParis.ini pointing at your ROM
@@ -12,6 +13,7 @@
   .\build.ps1 -Rom "D:\roms\Rugrats in Paris - The Movie (USA).gbc"
   .\build.ps1                 # reuses the ROM path from the last build
   .\build.ps1 -Verify         # also diff the result against the interpreter
+  .\build.ps1 -Retrace        # rediscover the code by tracing instead of using data\code-seeds.txt
   .\build.ps1 -Rom <rom> -NoPrompt   # unattended (launchers): no prompts or windows,
                                      # exit code 0 only if build\RugratsParis.exe was produced
 
@@ -26,6 +28,7 @@ param(
     [int] $TraceSeeds = 4,
     [switch] $Verify,
     [switch] $SkipTrace,
+    [switch] $Retrace,
     [switch] $NoPrompt
 )
 # native tools write warnings to stderr; failures are detected through $LASTEXITCODE
@@ -65,32 +68,38 @@ $python = (Resolve-Path "$ToolsDir\python-3.12.10-embed-amd64\python.exe").Path
 $env:PATH = "$llvm\bin;$(Split-Path $ninja);$env:SystemRoot\System32;$env:SystemRoot"
 Write-Host "cmake:  $CMake`nclang:  $llvm`nSDL2:   $sdl`npython: $python"
 
-# ---------- configure + tracer ----------
-Step 'Configuring and building the tracer'
+# ---------- configure ----------
+$seeds = "$root\data\code-seeds.txt"
+$useSeeds = (Test-Path $seeds) -and -not $Retrace -and ($sha -eq $expectedSha1)
 $cfg = @('-S', $root, '-B', $build, '-G', 'Ninja', "-DCMAKE_MAKE_PROGRAM=$ninja",
          "-DCMAKE_TOOLCHAIN_FILE=$root\cmake\llvm-mingw.cmake", "-DTOOLCHAIN_ROOT=$llvm",
          "-DSDL2_DIR_ROOT=$sdl", '-DCMAKE_BUILD_TYPE=Release')
-& $CMake $cfg 2>&1 | Out-Null
-if ($LASTEXITCODE) { throw 'CMake configure failed' }
-& $CMake --build $build --target RugratsParis_trace copy_sdl
-if ($LASTEXITCODE) { throw 'tracer build failed' }
-
-# ---------- trace ----------
 New-Item -ItemType Directory -Force $covDir | Out-Null
-if (-not $SkipTrace) {
-    Step "Tracing the game headless (idle + $TraceSeeds input-fuzz runs of $TraceFrames frames)"
-    $exe = "$build\RugratsParis_trace.exe"
-    $jobs = @()
-    $jobs += Start-Process -FilePath $exe -WindowStyle Hidden -PassThru -RedirectStandardError "$covDir\idle.log" `
-        -ArgumentList @("`"$Rom`"", '--headless', '--frames', '6000', '--coverage', "`"$covDir\idle.txt`"")
-    foreach ($s in 1..$TraceSeeds) {
-        $jobs += Start-Process -FilePath $exe -WindowStyle Hidden -PassThru -RedirectStandardError "$covDir\fuzz$s.log" `
-            -ArgumentList @("`"$Rom`"", '--headless', '--frames', "$TraceFrames", '--fuzz-from', '2400', '--seed', "$s",
-                            '--coverage', "`"$covDir\fuzz$s.txt`"")
-    }
-    $jobs | Wait-Process
+if ($useSeeds) {
+    Step 'Using the shipped code addresses (data\code-seeds.txt); pass -Retrace to trace instead'
+    $covFiles = @($seeds)
 }
-$covFiles = @(Get-ChildItem $covDir -Filter *.txt | ForEach-Object FullName)
+else {
+    Step 'Configuring and building the tracer'
+    & $CMake $cfg 2>&1 | Out-Null
+    if ($LASTEXITCODE) { throw 'CMake configure failed' }
+    & $CMake --build $build --target RugratsParis_trace copy_sdl
+    if ($LASTEXITCODE) { throw 'tracer build failed' }
+    if (-not $SkipTrace) {
+        Step "Tracing the game headless (idle + $TraceSeeds input-fuzz runs of $TraceFrames frames)"
+        $exe = "$build\RugratsParis_trace.exe"
+        $jobs = @()
+        $jobs += Start-Process -FilePath $exe -WindowStyle Hidden -PassThru -RedirectStandardError "$covDir\idle.log" `
+            -ArgumentList @("`"$Rom`"", '--headless', '--frames', '6000', '--coverage', "`"$covDir\idle.txt`"")
+        foreach ($s in 1..$TraceSeeds) {
+            $jobs += Start-Process -FilePath $exe -WindowStyle Hidden -PassThru -RedirectStandardError "$covDir\fuzz$s.log" `
+                -ArgumentList @("`"$Rom`"", '--headless', '--frames', "$TraceFrames", '--fuzz-from', '2400', '--seed', "$s",
+                                '--coverage', "`"$covDir\fuzz$s.txt`"")
+        }
+        $jobs | Wait-Process
+    }
+    $covFiles = @(Get-ChildItem $covDir -Filter *.txt | ForEach-Object FullName)
+}
 if (Test-Path "$build\coverage-play.txt") { $covFiles += "$build\coverage-play.txt" }
 if (-not $covFiles) { throw 'no coverage files' }
 
@@ -102,7 +111,8 @@ if ($LASTEXITCODE) { throw 'recompiler failed' }
 # ---------- build ----------
 Step 'Building RugratsParis.exe'
 & $CMake $cfg 2>&1 | Out-Null
-& $CMake --build $build
+if ($LASTEXITCODE) { throw 'CMake configure failed' }
+& $CMake --build $build --target RugratsParis RugratsParis_cli copy_sdl
 if ($LASTEXITCODE) { throw 'build failed' }
 Set-Content -Path $ini -Value "rom=$Rom" -Encoding ASCII
 
