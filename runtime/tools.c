@@ -141,9 +141,10 @@ static const char *help_text =
     "F1  this help              F2  tiles / maps / level viewer\n"
     "F3  sprite boxes           F4  info panel\n"
     "F5  save state             F7  load state      1-9 state slot\n"
-    "F6  cheats on/off (cheats.txt next to the exe)\n"
+    "F6  cheats on/off: infinite energy, frozen timer, cheats.txt codes\n"
     "F8  collision overlay      F9  hide sprites    F10 hide background\n"
     "F11 fullscreen             F12 screenshot\n"
+    "F2 viewer: click the level map to warp there\n"
     "Tab fast-forward           hold R  rewind      Esc quit\n"
     "\nCollision: red solid, green one-way platform, blue slope,\n"
     "yellow/cyan/magenta/orange/purple = special tile types";
@@ -190,6 +191,7 @@ static SDL_Texture *t_tiles, *t_map0, *t_map1, *t_level;
 static uint32_t tiles_px[256 * 192], map_px[256 * 256];
 static uint32_t *level_px;
 static unsigned level_w, level_h;
+static SDL_Rect level_rect; static unsigned level_scale;
 #define VW 1180
 #define VH 860
 
@@ -215,6 +217,12 @@ static void viewer_close(void)
 
 void tools_viewer_event(SDL_Event *e)
 {
+    if (e->type == SDL_MOUSEBUTTONDOWN && vwin && e->button.windowID == SDL_GetWindowID(vwin) && level_scale) {
+        /* logical coordinates (the viewer uses a logical size) */
+        int x = e->button.x, y = e->button.y;
+        if (x >= level_rect.x && y >= level_rect.y && x < level_rect.x + level_rect.w && y < level_rect.y + level_rect.h)
+            tools_warp_to_cell((x - level_rect.x) / level_scale, (y - level_rect.y) / level_scale);
+    }
     if (e->type == SDL_WINDOWEVENT && e->window.event == SDL_WINDOWEVENT_CLOSE && vwin &&
         e->window.windowID == SDL_GetWindowID(vwin)) {
         tools.viewer = false;
@@ -274,11 +282,12 @@ void tools_viewer_update(void)
         SDL_Rect lr = {lx, 26, (int)(li.width * S), (int)(li.rows * S)};
         if (lr.x + lr.w > VW - 10) { S = (VW - 10 - lx) / li.width; lr.w = li.width * S; lr.h = li.rows * S; }
         SDL_RenderCopy(vren, t_level, NULL, &lr);
+        level_rect = lr; level_scale = S;
         SDL_SetRenderDrawColor(vren, 255, 255, 255, 255);
         SDL_Rect cam = {lr.x + (int)(li.cam_col * S), lr.y + (int)(li.cam_row * S), (int)(10 * S), (int)(8 * S)};
         SDL_RenderDrawRect(vren, &cam);
         char t[160];
-        snprintf(t, sizeof t, "Level collision: bank %02X, %ux%u (white = camera)", li.bank, li.width, li.rows);
+        snprintf(t, sizeof t, "Level collision: bank %02X, %ux%u (white = camera, click = warp)", li.bank, li.width, li.rows);
         text_draw(vren, lx, 6, t, white, 14);
         text_draw(vren, lx + lr.w + 12, 30,
                   "red   solid\ngreen one-way\nblue  slope\nyellow special 2\nmagenta special 4\ncyan  special 5\norange special 6\npurple special 7",
@@ -303,3 +312,73 @@ void tools_shutdown(void)
     text_shutdown();
 }
 
+
+/* ---------------- built-in cheats (docs/reverse-engineering.md) ----------------
+   Implemented with SameBoy's write callback, which can veto a write. Recompiled code
+   writes memory through the same path, so this works in both builds. The callback is
+   only installed while a cheat is on, so normal runs stay frame-identical. */
+tools_cheats_t cheats;
+static int warp_active; static int warp_x, warp_y;
+
+static bool cheat_write_cb(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+{
+    if (cheats.energy && addr == 0xC04E) {
+        uint8_t old = gb->ram[0x04E];
+        if (value < old && old <= 8) return false;      /* no energy loss */
+    }
+    return true;
+}
+
+void tools_cheats_update(void)
+{
+    bool any = cheats.energy;
+    GB_set_write_memory_callback(R, any ? cheat_write_cb : NULL);
+}
+
+/* Warp: walk the player's anchor (C780 X, C782 Y) toward a target a few pixels per
+   frame. A single big jump breaks the game's object streaming; small steps don't. */
+void tools_warp_to(int anchor_x, int anchor_y) { warp_x = anchor_x; warp_y = anchor_y; warp_active = 1; }
+
+void tools_warp_to_cell(unsigned col, unsigned row)
+{
+    /* the collision probes look at anchor + ~(64, 48): aim the feet at the cell's bottom */
+    tools_warp_to((int)col * 16 + 8 - 64, (int)row * 16 + 15 - 48);
+}
+
+/* Timer freeze: the clock is ASCII "MM:SS" at C1D6-C1DA. Each frame, if it ticked down
+   by a couple of seconds since the remembered value, put the remembered value back;
+   any other change (stage start, bonus time) becomes the new remembered value. */
+static uint8_t timer_snap[5]; static bool timer_have;
+static int timer_secs(const uint8_t *s)
+{
+    for (int i = 0; i < 5; i++) if (i != 2 && (s[i] < '0' || s[i] > '9')) return -1;
+    return ((s[0] - '0') * 10 + (s[1] - '0')) * 60 + (s[3] - '0') * 10 + (s[4] - '0');
+}
+static void timer_cheat_frame(void)
+{
+    uint8_t *cur = R->ram + 0x1D6;
+    int now = timer_secs(cur);
+    if (!cheats.timer || now < 0) { timer_have = false; return; }
+    int was = timer_have ? timer_secs(timer_snap) : -1;
+    if (was > 0 && now < was && was - now <= 2) { memcpy(cur, timer_snap, 5); return; }
+    memcpy(timer_snap, cur, 5); timer_have = true;
+}
+
+void tools_frame(void)
+{
+    timer_cheat_frame();
+    if (!warp_active) return;
+    level_info_t li;
+    if (!level_info(&li)) { warp_active = 0; return; }
+    int x = R->ram[0x780] | R->ram[0x781] << 8, y = R->ram[0x782] | R->ram[0x783] << 8;
+    if ((int16_t)x == warp_x && (int16_t)y == warp_y) { warp_active = 0; return; }
+    int dx = warp_x - (int16_t)x, dy = warp_y - (int16_t)y;
+    /* 4 px/frame: faster than this outruns the camera and the game despawns the player */
+    if (dx > 4) dx = 4; if (dx < -4) dx = -4;
+    if (dy > 4) dy = 4; if (dy < -4) dy = -4;
+    x = (uint16_t)((int16_t)x + dx); y = (uint16_t)((int16_t)y + dy);
+    GB_write_memory(R, 0xC780, x & 0xFF); GB_write_memory(R, 0xC781, x >> 8);
+    GB_write_memory(R, 0xC782, y & 0xFF); GB_write_memory(R, 0xC783, y >> 8);
+}
+
+bool tools_warping(void) { return warp_active; }

@@ -29,7 +29,7 @@ jobs:
           cmake -S . -B build -G Ninja "-DCMAKE_MAKE_PROGRAM=$ninja" "-DCMAKE_TOOLCHAIN_FILE=cmake/llvm-mingw.cmake" `
                 "-DTOOLCHAIN_ROOT=$llvm" "-DSDL2_DIR_ROOT=$sdl" -DCMAKE_BUILD_TYPE=Release
           if ($LASTEXITCODE) { exit 1 }
-          cmake --build build --target RugratsParis_interp RugratsParis_trace copy_sdl
+          cmake --build build --target RugratsParis_interp RugratsParis_trace Setup copy_sdl
           if ($LASTEXITCODE) { exit 1 }
 
       - name: Package
@@ -63,6 +63,7 @@ jobs:
           New-Item -ItemType Directory -Force $kit | Out-Null
           $items = Get-ChildItem -Force | Where-Object { $_.Name -notin '.git', '.github', '.tools', 'build', 'dist', 'generated', 'work' -and $_.Name -notlike '*.zip' }
           Copy-Item $items.FullName $kit -Recurse -Force
+          Copy-Item build/Setup.exe $kit/Setup.exe   # GUI: pick ROM, build, play
           Get-ChildItem $kit -Recurse -Force -Filter .git | Remove-Item -Recurse -Force
           Remove-Item "$kit/third_party/SameBoy/.github" -Recurse -Force   # SameBoy's CI test ROMs: not needed, and the kit carries no ROMs
           if (Get-ChildItem $kit -Recurse -Include *.gb, *.gbc) { throw 'ROM file in kit' }
@@ -84,7 +85,7 @@ jobs:
           $notes = @"
           **Interpreter edition** (``RugratsParis-*-interpreter.zip``): ready to play with your own ROM. SameBoy-based, all overlays and tools, no game code inside.
 
-          **Native recompiled build** (``RugratsParisRecomp-*-windows-x64.zip``): unzip and run ``.\build.ps1 -Rom <your ROM> -NoPrompt``. Nothing needs to be installed: it fetches its own pinned toolchain, CMake and Python. It recompiles the game from your ROM on your machine. The recompiled exe contains the game's code, so it is never distributed.
+          **Native recompiled build** (``RugratsParisRecomp-*-windows-x64.zip``): unzip and run **``Setup.exe``** (pick your ROM, Build, Play), or unattended ``.\build.ps1 -Rom <your ROM> -NoPrompt``. Nothing needs to be installed: it fetches its own pinned toolchain, CMake and Python. It recompiles the game from your ROM on your machine. The recompiled exe contains the game's code, so it is never distributed.
 
           Requires your own US ROM (SHA-1 ``f4cdc771299e9e6539443a9c9d62d3842877e618``).
           "@

@@ -40,3 +40,11 @@ void tools_viewer_event(SDL_Event *e);
 void tools_shutdown(void);
 bool tools_parse_overlays(const char *list);   /* "collision,sprites" for headless runs */
 
+
+typedef struct { bool energy, timer; } tools_cheats_t;
+extern tools_cheats_t cheats;
+void tools_cheats_update(void);            /* call after changing `cheats` */
+void tools_warp_to(int anchor_x, int anchor_y);
+void tools_warp_to_cell(unsigned col, unsigned row);
+void tools_frame(void);                    /* once per frame: advances a warp */
+bool tools_warping(void);

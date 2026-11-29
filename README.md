@@ -31,7 +31,7 @@ What still runs in the interpreter: the boot ROM; `HALT`/`STOP` (they do nothing
 [**Releases**](https://github.com/goblinbutler-was-taken/RugratsParisRecomp/releases) are built by GitHub Actions on every `v*` tag:
 
 * **`…-windows-x64-interpreter.zip`**: ready to play with your own ROM. It runs the game through SameBoy's interpreter and includes every tool below (collision overlay, level viewer, save states, rewind, cheats). It contains no game code, which is why it can be distributed.
-* **`RugratsParisRecomp-<version>-windows-x64.zip`**: the build kit, meaning this repository with SameBoy bundled under one top-level folder. Unzip it and run `build.ps1 -Rom <your ROM> -NoPrompt` (unattended: no prompts or windows; exit code 0 only when `build\RugratsParis.exe` exists). Launchers such as Recompendium use exactly this.
+* **`RugratsParisRecomp-<version>-windows-x64.zip`**: the build kit, meaning this repository with SameBoy bundled under one top-level folder. Unzip it and double-click **`Setup.exe`**: pick or drop in your ROM (it checks the SHA-1), press Build, watch the progress, then press Play. Or run `build.ps1 -Rom <your ROM> -NoPrompt` (unattended: no prompts or windows; exit code 0 only when `build\RugratsParis.exe` exists). Launchers such as Recompendium use exactly this.
 
 The **natively recompiled** exe is never offered as a download, because it contains the game's code translated to C. You build it on your machine from your own ROM.
 
@@ -65,14 +65,14 @@ The first build takes a couple of minutes: a minute or two of headless tracing, 
 | Key | Extra |
 |---|---|
 | F1 | help overlay with every key |
-| F2 | **viewer window**: VRAM tiles, both BG maps with the visible screen marked, and the whole level's collision map with the camera marked |
+| F2 | **viewer window**: VRAM tiles, both BG maps with the visible screen marked, and the whole level's collision map with the camera marked. **Click the level map to warp there.** |
 | F3 | sprite boxes (every OAM sprite outlined) |
 | F4 | info panel: fps, recompiled share, level map, camera metatile, banks |
 | F8 | **collision overlay**: red solid, green one-way platform, blue slope, other colours for special tiles (ladders, switches, hazards) |
 | F9 / F10 | hide sprites / hide background |
 | F5 / F7, 1–9 | save / load state, pick a slot (saved in `states\` next to the exe) |
 | hold R | rewind (up to 60 s) |
-| F6 | cheats on/off (see below) |
+| F6 | cheats on/off: infinite energy, frozen timer, plus your `cheats.txt` codes |
 | F12 | screenshot (saved in `screenshots\`) |
 | Tab | fast-forward |
 | F11 / Alt+Enter | fullscreen |
@@ -82,11 +82,13 @@ The first build takes a couple of minutes: a minute or two of headless tracing, 
 
 ### Cheats
 
-Put a `cheats.txt` next to the exe with one cheat per line: `Name = CODE[, CODE…]`. GameShark codes (`01VVAAAA`) work as-is and are toggled with F6. They work through SameBoy's cheat engine, so they also apply to recompiled code. Game Genie codes patch ROM *reads*. They affect data, but not instructions that have already been recompiled into C. Built-in named cheats (infinite energy, timer freeze, level select) aren't in yet. The value that matches the energy HUD (`C7EC` in the Chuckie stage, `C942` in the plane stage) is a display copy that the game rewrites every frame, so freezing it doesn't work. The real counter and the timer are still being tracked down; see [docs/reverse-engineering.md](docs/reverse-engineering.md).
+Put a `cheats.txt` next to the exe with one cheat per line: `Name = CODE[, CODE…]`. GameShark codes (`01VVAAAA`) work as-is and are toggled with F6. They work through SameBoy's cheat engine, so they also apply to recompiled code. Game Genie codes patch ROM *reads*. They affect data, but not instructions that have already been recompiled into C. Built in (F6): **infinite energy**, which vetoes any write that lowers the energy counter at `C04E`, and a **frozen timer**, which puts the clock back whenever it ticks down. Both work in the recompiled build too, because recompiled code writes memory through the same path. A level select and lives counter are still to come. Addresses are in [docs/reverse-engineering.md](docs/reverse-engineering.md).
 
 ## Glitch hunting
 
 The overlay and the level viewer come from reverse-engineering the game's collision system ([details](docs/reverse-engineering.md)). Levels are grids of 16×16 metatiles. Each metatile ID has a solidity type (`D500` table) and a special type (`D600` table). Rendering the factory tower's full collision map turned up these candidates, none tested in-game yet:
+
+Tested so far: dropping through the one-way starting floor doesn't work with normal input (down+jump just jumps). A warp test showed the game **never pushes the player out of solid walls**: put Tommy inside a pillar and he stays there. So anything that ever moves him into a wall leaves him stuck, or lets him walk inside it.
 
 1. **Pillar slot (rows 69–75)**: both solid pillars, at columns 6–7 and 16–17, are missing collision on row 72. That leaves a one-metatile (16 px) gap leading into a sealed dark room between them. Standing Tommy is taller than the gap, but anything that shrinks his hitbox, such as crawling or a damage animation, may fit through.
 2. **Every floor is a one-way platform**, including the bottom floor you start on. Below the last row (210), the row-pointer table keeps going into whatever ROM data follows the map, so dropping through the starting floor would read garbage collision.
@@ -109,7 +111,7 @@ The overlay and the level viewer come from reverse-engineering the game's collis
                     + SameBoy core (PPU, APU, timers, DMA, MBC5, interpreter)
 ```
 
-**1. Code discovery.** On the Game Boy, code and data are mixed and the game jumps through tables, so a plain disassembly misses code. The build first runs the game in an interpreter-only build (`RugratsParis_trace.exe`), headless at several times real-time speed. That includes an idle run through the attract mode and credits, plus several runs of random input that reach the menus, minigames and stages. Each run records every ROM address the CPU executed, together with the active MBC5 bank, and marks the ones it reached by a jump. Those become the seeds. `recomp.py` then follows control flow statically from the seeds and the interrupt and `RST` vectors to find more code. It also tracks simple `ld a,N / ld ($2000),a` bank switches to resolve far calls.
+**1. Code discovery ("tracing").** A Game Boy ROM mixes code and data (graphics, music, maps) with nothing marking which is which. Much of this game's code is only reachable through jump tables and computed jumps (`jp hl`), whose targets exist only at run time. Static disassembly from the entry points finds about 330 blocks; tracing adds about 4,800. The build first runs the game in an interpreter-only build (`RugratsParis_trace.exe`), headless at several times real-time speed. That includes an idle run through the attract mode and credits, plus several runs of random input that reach the menus, minigames and stages. Each run records every ROM address the CPU executed, together with the active MBC5 bank, and marks the ones it reached by a jump. Those become the seeds. `recomp.py` then follows control flow statically from the seeds and the interrupt and `RST` vectors to find more code. It also tracks simple `ld a,N / ld ($2000),a` bank switches to resolve far calls.
 
 **2. Recompiler.** Each *block* is a run of instructions at a given (bank, address), and becomes a C function. A block ends at an unconditional jump, call, return or another block's entry. Because ROM never changes, a block is a correct translation of its bytes however it was found; discovery only decides how much is covered. Each instruction is emitted as calls to small inline helpers. These mirror SameBoy's `sm83_cpu.c` M-cycle by M-cycle: opcode fetch, operand fetch, the read/write timing including SameBoy's write-conflict handling, and the internal cycles. Self-loops become `goto`s, and flags are computed exactly as SameBoy computes them. `EI` is compiled with its one-instruction delay. After each instruction the code checks for a pending interrupt. Code running from a switchable bank checks after a write whether the bank changed under it.
 
@@ -176,7 +178,8 @@ third_party/SameBoy     git submodule, v1.0.5
 ## Roadmap
 
 * **Done:** tile and map viewer, level collision map, collision overlay, sprite boxes, layer toggles, save states, rewind, fast-forward, screenshots, GameShark cheats.
-* **Next:** test the glitch candidates above in-game; a working teleport and free camera; built-in named cheats (energy, timer, lives, level select); per-object hitbox overlay from the object table; RAM watch for position and speed.
+* **Also done:** warp (click the level map), infinite energy, timer freeze, Setup.exe GUI.
+* **Next:** test the remaining glitch candidates in-game with the warp; lives and level select cheats; a per-object hitbox overlay from the object table; a RAM watch for position and speed; shipping the discovered code addresses so setup can skip tracing.
 * **Widescreen:** the game redraws a 160 px-wide tile buffer each frame (`C280`), so widescreen means widening that buffer and the camera, not just showing more of VRAM. It's possible, but it needs the camera code patched.
 * **Quality of life:** remappable controls, an in-game options menu, Linux and macOS builds.
 ## Credits and legal

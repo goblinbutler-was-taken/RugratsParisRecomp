@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(RugratsParisRecomp C)
+project(RugratsParisRecomp C RC)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_EXTENSIONS ON)
@@ -61,5 +61,12 @@ if(GEN_SRC)
     target_link_libraries(RugratsParis_cli PRIVATE rc_runtime ${SDL_LIBS} gdi32)
     target_link_options(RugratsParis_cli PRIVATE -mconsole)
 endif()
+# Setup.exe: GUI around build.ps1 -NoPrompt (pick ROM, build, play). No game code.
+add_executable(Setup WIN32 setup/setup.c setup/setup.rc)
+target_compile_definitions(Setup PRIVATE UNICODE _UNICODE)
+target_compile_options(Setup PRIVATE -O2 -Wall -Wno-unused-function)
+target_link_options(Setup PRIVATE -municode -static)
+target_link_libraries(Setup PRIVATE comctl32 comdlg32 shell32)
+
 add_custom_target(copy_sdl ALL COMMAND ${CMAKE_COMMAND} -E copy_if_different
     "${SDL2_DIR_ROOT}/bin/SDL2.dll" "${CMAKE_BINARY_DIR}/SDL2.dll")

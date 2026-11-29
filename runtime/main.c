@@ -37,6 +37,21 @@ static const char *opt_load_state, *opt_save_state, *opt_dump_ram;
 static long opt_dump_every = 1;
 static const char *opt_read_trace;
 static bool opt_cheats;
+static long opt_warp_col = -1, opt_warp_row = -1, opt_warp_at = 10;
+/* --watch LO-HI (repeatable, interpreter mode): log writes to RAM ranges with the writing PC */
+static uint16_t watch_lo[16], watch_hi[16]; static int n_watch; static FILE *watch_log; static long watch_from;
+static bool write_cb(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+{
+    if ((long)frame_count < watch_from) return true;
+    for (int i = 0; i < n_watch; i++) if (addr >= watch_lo[i] && addr <= watch_hi[i]) {
+        uint8_t old = GB_safe_read_memory(gb, addr);
+        if (old != value)
+            fprintf(watch_log, "%llu %02X:%04X %04X %02X->%02X a=%02X bc=%04X de=%04X hl=%04X\n", (unsigned long long)frame_count,
+                    gb->pc < 0x4000 ? 0 : (gb->mbc_rom_bank & 63), gb->pc, addr, old, value, gb->af >> 8, gb->bc, gb->de, gb->hl);
+        break;
+    }
+    return true;
+}
 /* --poke FRAME:ADDR=HEXBYTES (repeatable): write RAM at a frame (teleports, cheats, tests) */
 typedef struct { long frame; uint16_t addr; uint8_t bytes[16]; int n; } poke_t;
 static poke_t pokes[64]; static int n_pokes;
@@ -186,6 +201,8 @@ static void vblank(GB_gameboy_t *gb, GB_vblank_type_t type)
         write_bmp(name, frame_out);
     }
     apply_pokes();
+    if (opt_warp_col >= 0 && (long)frame_count == opt_warp_at) tools_warp_to_cell(opt_warp_col, opt_warp_row);
+    tools_frame();
     if (opt_dump_ram && frame_count % opt_dump_every == 0) {
         char name[512];
         snprintf(name, sizeof name, "%s_%06llu.bin", opt_dump_ram, (unsigned long long)frame_count);
@@ -303,6 +320,13 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--overlay")) tools_parse_overlays(NEXT());
         else if (!strcmp(a, "--poke")) parse_poke(NEXT());
         else if (!strcmp(a, "--cheats")) opt_cheats = true;
+        else if (!strcmp(a, "--cheat")) { const char *s = NEXT(); if (strstr(s, "energy")) cheats.energy = true; if (strstr(s, "timer")) cheats.timer = true; }
+        else if (!strcmp(a, "--warp")) { unsigned col, row; if (sscanf(NEXT(), "%u,%u", &col, &row) == 2) { opt_warp_col = col; opt_warp_row = row; } }
+        else if (!strcmp(a, "--warp-at")) opt_warp_at = atol(NEXT());
+        else if (!strcmp(a, "--watch") && n_watch < 16) { unsigned lo, hi; const char *s = NEXT();
+            if (sscanf(s, "%x-%x", &lo, &hi) < 2) { sscanf(s, "%x", &lo); hi = lo; } watch_lo[n_watch] = lo; watch_hi[n_watch++] = hi; }
+        else if (!strcmp(a, "--watch-log")) watch_log = fopen(NEXT(), "w");
+        else if (!strcmp(a, "--watch-from")) watch_from = atol(NEXT());
         else if (!strcmp(a, "--read-trace-from")) opt_rt_from = atol(NEXT());
         else if (!strcmp(a, "--steplog-from")) opt_steplog_from = atol(NEXT());
         else if (!strcmp(a, "--steplog-to")) opt_steplog_to = atol(NEXT());
@@ -349,8 +373,10 @@ int main(int argc, char **argv)
     if (opt_load_state && GB_load_state(R, opt_load_state)) fatal("Cannot load the save state.");
     /* F6 toggles the GameShark codes loaded from cheats.txt */
     GB_set_cheats_enabled(R, opt_cheats);
+    tools_cheats_update();
     if (opt_input) load_script(opt_input);
     if (opt_read_trace) { rc_interp_only = true; GB_set_read_memory_callback(R, read_cb); }
+    if (n_watch) { rc_interp_only = true; if (!watch_log) watch_log = stdout; GB_set_write_memory_callback(R, write_cb); }
     if (opt_hash_log) hash_log = fopen(opt_hash_log, "w");
 
     SDL_Window *win = NULL; SDL_Renderer *ren = NULL; SDL_Texture *tex = NULL;
@@ -447,8 +473,12 @@ int main(int argc, char **argv)
                     note_until = SDL_GetTicks() + 1500;
                 }
                 else if (k == SDLK_F6) {
-                    GB_set_cheats_enabled(R, !GB_cheats_enabled(R));
-                    snprintf(note, sizeof note, "cheats %s", GB_cheats_enabled(R) ? "ON" : "off");
+                    bool on = !GB_cheats_enabled(R);
+                    GB_set_cheats_enabled(R, on);
+                    cheats.energy = cheats.timer = on;
+                    tools_cheats_update();
+                    snprintf(note, sizeof note, "cheats %s (infinite energy, frozen timer%s)", on ? "ON" : "off",
+                             GB_get_cheats(R, &(size_t){0}) ? ", cheats.txt" : "");
                     note_until = SDL_GetTicks() + 1500;
                 }
                 else if (k == SDLK_F12) {

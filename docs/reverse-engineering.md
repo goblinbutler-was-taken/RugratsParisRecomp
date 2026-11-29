@@ -47,10 +47,24 @@ Two 256-entry tables in WRAM bank 1, indexed by metatile ID, give the meaning:
 
 `C780/C781` = X and `C782/C783` = Y, the anchor of the player object. A copy sits at `C1B5`. The probes add roughly +64 px (X) and +48 px (Y, to the feet). Writing these moves the camera, but the player object doesn't follow cleanly, so there's more state to find before a "teleport" cheat works.
 
-## Energy (partial)
+## HUD, energy and timer
 
-Comparing RAM dumps with HUD screenshots, the only bytes that follow the displayed energy are `C7EC` (Chuckie stage, 5 → 1) and `C942` (plane stage, 8 → 7). Freezing `C7EC` at 8 doesn't change the HUD, so it's a display copy. `C1CB` looked like energy in the factory but means something else elsewhere; forcing it blacks out the minigame. The stage timer matches no plain, BCD, digit or 16-bit seconds encoding in WRAM or HRAM.
+Found by watching writes to the HUD (`--watch 9C00-9FFF`, then the WRAM text buffers that get copied there):
 
+| Address | Meaning |
+|---|---|
+| `C04E` | **energy** (0–8). `00:1B48` formats it as two ASCII digits into `C1EB/C1EC` for the HUD. |
+| `C1D6–C1DA` | **stage timer**, stored as ASCII text `"MM:SS"`. `00:19DC` checks it against `"00:0"` for time-out, which is why no numeric RAM search finds it. |
+| `C1B3 − C174` | the second HUD counter ("03"), formatted by `00:1B3A` into `C1DF` |
+| `C780/C782` | the real player position. `00:1EC2` copies it to `C1B5` every frame; `00:2338`, `00:23A1` and `00:2A03` are the movement and collision writers. |
+
+Dead ends, so they aren't retried: `C7EC` (an animation counter, 6→0 every 3 frames), `C942`, and `C1CB` (not energy; forcing it blacks out a minigame).
+
+## Teleporting
+
+Writing `C780/C782` works for short hops. A jump of a few hundred pixels outruns the camera, and the game then despawns the player. The warp (`--warp col,row`, or clicking the level map in the F2 viewer) moves the anchor 4 px per frame toward the target.
+
+The game never pushes the player out of solid tiles. Placed inside a pillar, Tommy stays there.
 ## Not found yet
 
-The stage timer, energy and lives counters, the full object table layout, and the minigame and plane-stage equivalents.
+Lives, the full object table layout, the minigame and plane-stage equivalents, and the level-select variables.
