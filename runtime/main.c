@@ -36,6 +36,7 @@ static const char *opt_steplog;
 static const char *opt_load_state, *opt_save_state, *opt_dump_ram;
 static long opt_dump_every = 1;
 static const char *opt_read_trace;
+static bool opt_cheats;
 /* --poke FRAME:ADDR=HEXBYTES (repeatable): write RAM at a frame (teleports, cheats, tests) */
 typedef struct { long frame; uint16_t addr; uint8_t bytes[16]; int n; } poke_t;
 static poke_t pokes[64]; static int n_pokes;
@@ -301,6 +302,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--read-trace")) opt_read_trace = NEXT();
         else if (!strcmp(a, "--overlay")) tools_parse_overlays(NEXT());
         else if (!strcmp(a, "--poke")) parse_poke(NEXT());
+        else if (!strcmp(a, "--cheats")) opt_cheats = true;
         else if (!strcmp(a, "--read-trace-from")) opt_rt_from = atol(NEXT());
         else if (!strcmp(a, "--steplog-from")) opt_steplog_from = atol(NEXT());
         else if (!strcmp(a, "--steplog-to")) opt_steplog_to = atol(NEXT());
@@ -308,6 +310,7 @@ int main(int argc, char **argv)
         else opt_rom = a;
     }
     fuzz_state = opt_fuzz_seed;
+    if (!rc_block_count) rc_interp_only = true;   /* interpreter edition / tracer */
 
     char *base = SDL_GetBasePath();
     if (base) { snprintf(exe_dir, sizeof exe_dir, "%s", base); SDL_free(base); }
@@ -344,6 +347,8 @@ int main(int argc, char **argv)
     GB_set_color_correction_mode(R, GB_COLOR_CORRECTION_MODERN_BALANCED);
     rc_init_dispatch();
     if (opt_load_state && GB_load_state(R, opt_load_state)) fatal("Cannot load the save state.");
+    /* F6 toggles the GameShark codes loaded from cheats.txt */
+    GB_set_cheats_enabled(R, opt_cheats);
     if (opt_input) load_script(opt_input);
     if (opt_read_trace) { rc_interp_only = true; GB_set_read_memory_callback(R, read_cb); }
     if (opt_hash_log) hash_log = fopen(opt_hash_log, "w");
@@ -395,7 +400,6 @@ int main(int argc, char **argv)
                 }
             }
             fclose(cf);
-            GB_set_cheats_enabled(R, false);
             snprintf(note, sizeof note, "%d cheat codes loaded (F6 to enable)", loaded);
             note_until = SDL_GetTicks() + 4000;
         }
@@ -515,8 +519,8 @@ int main(int argc, char **argv)
             last_title = now;
             char t[256];
             uint64_t tot = rc_stats.blocks_run + rc_stats.interp_steps;
-            snprintf(t, sizeof t, "Rugrats in Paris (recompiled) - %s%.1f%% recompiled dispatch, %llu ROM misses",
-                     rc_interp_only ? "[interpreter] " : "",
+            snprintf(t, sizeof t, "Rugrats in Paris - %s%.1f%% recompiled dispatch, %llu ROM misses",
+                     rc_interp_only ? "interpreter edition | " : "recompiled | ",
                      tot ? 100.0 * rc_stats.blocks_run / tot : 0.0, (unsigned long long)rc_stats.misses);
             SDL_SetWindowTitle(win, t);
         }

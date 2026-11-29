@@ -43,6 +43,11 @@ add_executable(RugratsParis_trace runtime/gen_empty.c)
 target_link_libraries(RugratsParis_trace PRIVATE rc_runtime ${SDL_LIBS} gdi32 -static-libgcc)
 target_link_options(RugratsParis_trace PRIVATE -mconsole)
 
+# Interpreter edition: same frontend and tools, no recompiled game code. This is the
+# only executable that may be redistributed (it contains no game code); releases ship it.
+add_executable(RugratsParis_interp WIN32 runtime/gen_empty.c)
+target_link_libraries(RugratsParis_interp PRIVATE rc_runtime ${SDL_LIBS} gdi32 -static-libgcc)
+
 # Recompiled build (needs generated/ from tools/recomp.py, built from your own ROM).
 file(GLOB GEN_SRC "${GENERATED_DIR}/*.c")
 if(GEN_SRC)

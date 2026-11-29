@@ -47,6 +47,10 @@ Two 256-entry tables in WRAM bank 1, indexed by metatile ID, give the meaning:
 
 `C780/C781` = X and `C782/C783` = Y, the anchor of the player object. A copy sits at `C1B5`. The probes add roughly +64 px (X) and +48 px (Y, to the feet). Writing these moves the camera, but the player object doesn't follow cleanly, so there's more state to find before a "teleport" cheat works.
 
+## Energy (partial)
+
+Comparing RAM dumps with HUD screenshots, the only bytes that follow the displayed energy are `C7EC` (Chuckie stage, 5 → 1) and `C942` (plane stage, 8 → 7). Freezing `C7EC` at 8 doesn't change the HUD, so it's a display copy. `C1CB` looked like energy in the factory but means something else elsewhere; forcing it blacks out the minigame. The stage timer matches no plain, BCD, digit or 16-bit seconds encoding in WRAM or HRAM.
+
 ## Not found yet
 
 The stage timer, energy and lives counters, the full object table layout, and the minigame and plane-stage equivalents.

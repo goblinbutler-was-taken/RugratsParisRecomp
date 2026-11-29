@@ -1,0 +1,84 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Fetch toolchain (llvm-mingw, SDL2, Ninja; pinned SHA-256)
+        shell: pwsh
+        run: ./tools/setup-tools.ps1 -ToolsDir .tools
+
+      - name: Build interpreter edition + tracer (no game code involved)
+        shell: pwsh
+        run: |
+          $llvm = (Resolve-Path .tools/llvm-mingw-20261117-ucrt-x86_64).Path
+          $sdl  = (Resolve-Path .tools/SDL2-2.32.10/x86_64-w64-mingw32).Path
+          $ninja = (Resolve-Path .tools/ninja-1.13.2/ninja.exe).Path
+          cmake -S . -B build -G Ninja "-DCMAKE_MAKE_PROGRAM=$ninja" "-DCMAKE_TOOLCHAIN_FILE=cmake/llvm-mingw.cmake" `
+                "-DTOOLCHAIN_ROOT=$llvm" "-DSDL2_DIR_ROOT=$sdl" -DCMAKE_BUILD_TYPE=Release
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build --target RugratsParis_interp RugratsParis_trace copy_sdl
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $ver = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "dev-$($env:GITHUB_SHA.Substring(0,7))" }
+          New-Item -ItemType Directory -Force dist/play, dist/licenses | Out-Null
+          Copy-Item build/RugratsParis_interp.exe dist/play/RugratsParis.exe
+          Copy-Item build/SDL2.dll dist/play/
+          Copy-Item LICENSE dist/play/LICENSE.txt
+          Copy-Item third_party/SameBoy/LICENSE dist/play/LICENSE-SameBoy.txt
+          Copy-Item .tools/SDL2-2.32.10/LICENSE.txt dist/play/LICENSE-SDL2.txt -ErrorAction SilentlyContinue
+          @"
+          Rugrats in Paris: The Movie - interpreter edition $ver
+
+          You need your own US ROM: "Rugrats in Paris - The Movie (USA)" for Game Boy Color,
+          SHA-1 f4cdc771299e9e6539443a9c9d62d3842877e618. Nothing from the game is included here.
+
+          Run:   RugratsParis.exe "path\to\your rom.gbc"
+                 (or put rom=<path> in RugratsParis.ini next to the exe)
+
+          This build runs the game through SameBoy's interpreter with every tool from the
+          project (F1 shows the keys: collision overlay, level viewer, save states, rewind,
+          cheats). For the natively recompiled build, use the source kit and build.ps1.
+          https://github.com/$env:GITHUB_REPOSITORY
+          "@ | Set-Content dist/play/README.txt
+          Compress-Archive -Path dist/play/* -DestinationPath "RugratsParis-$ver-windows-x64-interpreter.zip"
+          # source kit: repo + SameBoy submodule, no .git, so the native build works without git
+          $items = Get-ChildItem -Force | Where-Object { $_.Name -notin '.git', '.tools', 'build', 'dist' -and $_.Name -notlike '*.zip' }
+          Compress-Archive -Path $items.FullName -DestinationPath "RugratsParisRecomp-$ver-source-kit.zip"
+          Get-ChildItem *.zip | Format-Table Name, Length
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-zips
+          path: '*.zip'
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $notes = @"
+          **Interpreter edition** (``RugratsParis-*-interpreter.zip``): ready to play with your own ROM. SameBoy-based, all overlays and tools, no game code inside.
+
+          **Native recompiled build**: download the source kit (or clone with ``--recursive``) and run ``.\build.ps1 -Rom <your ROM>``. It recompiles the game from your ROM on your machine. The recompiled exe contains the game's code, so it is never distributed.
+
+          Requires your own US ROM (SHA-1 ``f4cdc771299e9e6539443a9c9d62d3842877e618``).
+          "@
+          gh release create $env:GITHUB_REF_NAME (Get-ChildItem *.zip).FullName --title "Rugrats in Paris Recomp $env:GITHUB_REF_NAME" --notes $notes

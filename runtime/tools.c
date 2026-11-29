@@ -302,3 +302,4 @@ void tools_shutdown(void)
     viewer_close();
     text_shutdown();
 }
+

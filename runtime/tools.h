@@ -39,3 +39,4 @@ void tools_viewer_update(void);
 void tools_viewer_event(SDL_Event *e);
 void tools_shutdown(void);
 bool tools_parse_overlays(const char *list);   /* "collision,sprites" for headless runs */
+

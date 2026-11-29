@@ -26,6 +26,15 @@ The game's SM83 machine code is translated to C ahead of time and compiled with 
 
 What still runs in the interpreter: the boot ROM; `HALT`/`STOP` (they do nothing between interrupts); the game's OAM-DMA routine, which it copies to HRAM and so isn't ROM code; and any ROM path the code discovery hasn't seen yet. In a 30,000-frame random-input run that last group came to 137 dispatches.
 
+## Download
+
+[**Releases**](https://github.com/trevynmace/RugratsParisRecomp/releases) are built by GitHub Actions on every `v*` tag:
+
+* **`…-windows-x64-interpreter.zip`**: ready to play with your own ROM. It runs the game through SameBoy's interpreter and includes every tool below (collision overlay, level viewer, save states, rewind, cheats). It contains no game code, which is why it can be distributed.
+* **`…-source-kit.zip`**: this repository with SameBoy bundled, for the native build below without needing git.
+
+The **natively recompiled** exe is never offered as a download, because it contains the game's code translated to C. You build it on your machine from your own ROM.
+
 ## Building
 
 Requirements (Windows 10/11, x64):
@@ -76,7 +85,7 @@ The first build takes a couple of minutes: a minute or two of headless tracing, 
 
 ### Cheats
 
-Put a `cheats.txt` next to the exe with one cheat per line: `Name = CODE[, CODE…]`. GameShark codes (`01VVAAAA`) work as-is and are toggled with F6. They work through SameBoy's cheat engine, so they also apply to recompiled code. Game Genie codes patch ROM *reads*. They affect data, but not instructions that have already been recompiled into C. Built-in named cheats (infinite energy, timer freeze, level select) will come once those RAM addresses are confirmed; see [docs/reverse-engineering.md](docs/reverse-engineering.md).
+Put a `cheats.txt` next to the exe with one cheat per line: `Name = CODE[, CODE…]`. GameShark codes (`01VVAAAA`) work as-is and are toggled with F6. They work through SameBoy's cheat engine, so they also apply to recompiled code. Game Genie codes patch ROM *reads*. They affect data, but not instructions that have already been recompiled into C. Built-in named cheats (infinite energy, timer freeze, level select) aren't in yet. The value that matches the energy HUD (`C7EC` in the Chuckie stage, `C942` in the plane stage) is a display copy that the game rewrites every frame, so freezing it doesn't work. The real counter and the timer are still being tracked down; see [docs/reverse-engineering.md](docs/reverse-engineering.md).
 
 ## Glitch hunting
 
