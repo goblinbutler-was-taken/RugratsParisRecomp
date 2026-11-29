@@ -1,0 +1,12 @@
+# Never commit game data or anything generated from it
+*.gb
+*.gbc
+*.sav
+*.state
+generated/
+work/
+build/
+.tools/
+coverage-play.txt
+RugratsParis.ini
+__pycache__/
