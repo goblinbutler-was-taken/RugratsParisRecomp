@@ -7,6 +7,10 @@
 #include "rc_dispatch.h"
 #include "cgb_boot.h"
 #include "sha1.h"
+#include "tools.h"
+#include "text.h"
+#include <sys/stat.h>
+#include <direct.h>
 
 #define W 160
 #define H 144
@@ -29,6 +33,48 @@ static long opt_fuzz_from = -1;
 static unsigned opt_fuzz_seed = 1;
 static int opt_scale = 4;
 static const char *opt_steplog;
+static const char *opt_load_state, *opt_save_state, *opt_dump_ram;
+static long opt_dump_every = 1;
+static const char *opt_read_trace;
+/* --poke FRAME:ADDR=HEXBYTES (repeatable): write RAM at a frame (teleports, cheats, tests) */
+typedef struct { long frame; uint16_t addr; uint8_t bytes[16]; int n; } poke_t;
+static poke_t pokes[64]; static int n_pokes;
+static void parse_poke(const char *s)
+{
+    poke_t p = {0};
+    char hex[64] = "";
+    unsigned addr;
+    if (n_pokes >= 64 || sscanf(s, "%ld:%x=%63s", &p.frame, &addr, hex) != 3) return;
+    p.addr = addr;
+    for (int i = 0; hex[i * 2] && hex[i * 2 + 1] && i < 16; i++) { unsigned v; sscanf(hex + i * 2, "%2x", &v); p.bytes[p.n++] = v; }
+    pokes[n_pokes++] = p;
+}
+static void apply_pokes(void)
+{
+    for (int i = 0; i < n_pokes; i++) if (pokes[i].frame == (long)frame_count)
+        for (int j = 0; j < pokes[i].n; j++) GB_write_memory(R, pokes[i].addr + j, pokes[i].bytes[j]);
+}
+static long opt_rt_from = 0;
+/* read trace: per (bank, pc) of the reading instruction, address range and count */
+typedef struct { uint32_t key; uint32_t count; uint16_t lo, hi; uint8_t rbank; uint16_t last; } rt_ent;
+static rt_ent rt_tab[65536];
+static uint8_t read_cb(GB_gameboy_t *gb, uint16_t addr, uint8_t data)
+{
+    if ((long)frame_count < opt_rt_from) return data;
+    uint16_t pc = gb->pc;
+    if ((uint16_t)(addr - pc + 4) <= 8) return data;      /* opcode/operand fetches */
+    if (addr >= 0xFF00 || (addr >= 0x8000 && addr < 0xC000)) return data;
+    uint32_t key = ((uint32_t)(pc < 0x4000 ? 0 : (gb->mbc_rom_bank & 63)) << 16) | pc;
+    uint32_t h = (key * 2654435761u) >> 16;
+    while (rt_tab[h].count && rt_tab[h].key != key) h = (h + 1) & 0xFFFF;
+    rt_ent *e = &rt_tab[h];
+    if (!e->count) { e->key = key; e->lo = e->hi = addr; }
+    if (addr < e->lo) e->lo = addr;
+    if (addr > e->hi) e->hi = addr;
+    e->count++; e->last = addr;
+    e->rbank = addr < 0x8000 ? (gb->mbc_rom_bank & 63) : gb->cgb_ram_bank;
+    return data;
+}
 static long opt_steplog_from = -1, opt_steplog_to = -1;
 
 static FILE *hash_log;
@@ -129,14 +175,29 @@ static void vblank(GB_gameboy_t *gb, GB_vblank_type_t type)
 {
     (void)gb;
     if (type == GB_VBLANK_TYPE_REPEAT || type == GB_VBLANK_TYPE_SKIPPED_FRAME) return;
-    memcpy(frame_out, pixels, sizeof pixels);
+    tools_compose(frame_out, pixels);
     frame_ready = true;
     frame_count++;
     if (hash_log) fprintf(hash_log, "%llu %016llx\n", (unsigned long long)frame_count, (unsigned long long)hash_frame());
     if (opt_screenshot && opt_screenshot_every && frame_count % opt_screenshot_every == 0) {
         char name[512];
         snprintf(name, sizeof name, "%s_%06llu.bmp", opt_screenshot, (unsigned long long)frame_count);
-        write_bmp(name, pixels);
+        write_bmp(name, frame_out);
+    }
+    apply_pokes();
+    if (opt_dump_ram && frame_count % opt_dump_every == 0) {
+        char name[512];
+        snprintf(name, sizeof name, "%s_%06llu.bin", opt_dump_ram, (unsigned long long)frame_count);
+        FILE *f = fopen(name, "wb");
+        if (f) {
+            size_t sz; uint16_t bank;
+            uint8_t *ram = GB_get_direct_access(R, GB_DIRECT_ACCESS_RAM, &sz, &bank);
+            fwrite(ram, 1, sz, f);                       /* 0x8000: WRAM banks 0-7 */
+            uint8_t *hram = GB_get_direct_access(R, GB_DIRECT_ACCESS_HRAM, &sz, &bank);
+            fwrite(hram, 1, sz, f);                      /* 0x7F: FF80-FFFE */
+            fwrite(&R->cgb_ram_bank, 1, 1, f);
+            fclose(f);
+        }
     }
     apply_input();
     if (opt_steplog) {
@@ -208,7 +269,11 @@ static void usage(void)
         "  --input FILE         scripted input: lines of '<frame> <BUTTONS|->'\n"
         "  --fuzz-from N        random input from frame N (coverage runs)\n"
         "  --seed N             fuzz seed\n"
-        "  --scale N            window scale (default 4)\n");
+        "  --scale N            window scale (default 4)\n"
+        "  --overlay LIST       collision,sprites overlays (also in screenshots)\n"
+        "  --load-state FILE / --save-state FILE   load at start / save at exit\n"
+        "  --dump-ram PREFIX    dump WRAM+HRAM every --dump-every N frames\n"
+        "  --read-trace FILE    (interpreter) log which code reads which RAM/ROM ranges\n");
     exit(1);
 }
 
@@ -229,6 +294,14 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--seed")) opt_fuzz_seed = (unsigned)atol(NEXT());
         else if (!strcmp(a, "--scale")) opt_scale = atoi(NEXT());
         else if (!strcmp(a, "--steplog")) opt_steplog = NEXT();
+        else if (!strcmp(a, "--load-state")) opt_load_state = NEXT();
+        else if (!strcmp(a, "--save-state")) opt_save_state = NEXT();
+        else if (!strcmp(a, "--dump-ram")) opt_dump_ram = NEXT();
+        else if (!strcmp(a, "--dump-every")) opt_dump_every = atol(NEXT());
+        else if (!strcmp(a, "--read-trace")) opt_read_trace = NEXT();
+        else if (!strcmp(a, "--overlay")) tools_parse_overlays(NEXT());
+        else if (!strcmp(a, "--poke")) parse_poke(NEXT());
+        else if (!strcmp(a, "--read-trace-from")) opt_rt_from = atol(NEXT());
         else if (!strcmp(a, "--steplog-from")) opt_steplog_from = atol(NEXT());
         else if (!strcmp(a, "--steplog-to")) opt_steplog_to = atol(NEXT());
         else if (a[0] == '-') usage();
@@ -270,7 +343,9 @@ int main(int argc, char **argv)
     GB_set_log_callback(R, log_cb);
     GB_set_color_correction_mode(R, GB_COLOR_CORRECTION_MODERN_BALANCED);
     rc_init_dispatch();
+    if (opt_load_state && GB_load_state(R, opt_load_state)) fatal("Cannot load the save state.");
     if (opt_input) load_script(opt_input);
+    if (opt_read_trace) { rc_interp_only = true; GB_set_read_memory_callback(R, read_cb); }
     if (opt_hash_log) hash_log = fopen(opt_hash_log, "w");
 
     SDL_Window *win = NULL; SDL_Renderer *ren = NULL; SDL_Texture *tex = NULL;
@@ -283,8 +358,7 @@ int main(int argc, char **argv)
         win = SDL_CreateWindow("Rugrats in Paris - The Movie (recompiled)", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                W * opt_scale, H * opt_scale, SDL_WINDOW_RESIZABLE);
         ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);
-        SDL_RenderSetLogicalSize(ren, W, H);
-        SDL_RenderSetIntegerScale(ren, SDL_TRUE);
+
         tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, W, H);
         SDL_AudioSpec want = {0}, have;
         want.freq = 48000; want.format = AUDIO_S16SYS; want.channels = 2; want.samples = 1024;
@@ -298,6 +372,34 @@ int main(int argc, char **argv)
 
     bool running = true, fast = false, fullscreen = false;
     uint32_t last_title = 0;
+    int slot = 1;
+    char note[160] = ""; uint32_t note_until = 0;
+    double fps = 60; uint32_t fps_t0 = SDL_GetTicks(); unsigned fps_n = 0;
+    if (!opt_headless) {
+        GB_set_rewind_length(R, 60);
+        char path[1100];
+        snprintf(path, sizeof path, "%scheats.txt", exe_dir);
+        FILE *cf = fopen(path, "r");
+        if (cf) {
+            char line[256];
+            int loaded = 0;
+            while (fgets(line, sizeof line, cf)) {
+                line[strcspn(line, "\r\n")] = 0;
+                char *eq = strchr(line, '=');
+                if (line[0] == '#' || !eq) continue;
+                *eq = 0;
+                char *name = line, *codes = eq + 1;
+                while (*codes == ' ') codes++;
+                for (char *tok = strtok(codes, ", "); tok; tok = strtok(NULL, ", ")) {
+                    if (GB_import_cheat(R, tok, name, true)) loaded++;
+                }
+            }
+            fclose(cf);
+            GB_set_cheats_enabled(R, false);
+            snprintf(note, sizeof note, "%d cheat codes loaded (F6 to enable)", loaded);
+            note_until = SDL_GetTicks() + 4000;
+        }
+    }
     while (running) {
         rc_step();
         if (!frame_ready) continue;
@@ -307,7 +409,10 @@ int main(int argc, char **argv)
 
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+            tools_viewer_event(&e);
             if (e.type == SDL_QUIT) running = false;
+            else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE &&
+                     e.window.windowID == SDL_GetWindowID(win)) running = false;
             else if (e.type == SDL_CONTROLLERDEVICEADDED && !pad) pad = SDL_GameControllerOpen(e.cdevice.which);
             else if (e.type == SDL_KEYDOWN && !e.key.repeat) {
                 SDL_Keycode k = e.key.keysym.sym;
@@ -316,6 +421,39 @@ int main(int argc, char **argv)
                 else if (k == SDLK_F11 || (k == SDLK_RETURN && (e.key.keysym.mod & KMOD_ALT))) {
                     fullscreen = !fullscreen;
                     SDL_SetWindowFullscreen(win, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+                }
+                else if (k == SDLK_F1) tools.help = !tools.help;
+                else if (k == SDLK_F2) tools.viewer = !tools.viewer;
+                else if (k == SDLK_F3) tools.sprites = !tools.sprites;
+                else if (k == SDLK_F4) tools.info = !tools.info;
+                else if (k == SDLK_F8) tools.collision = !tools.collision;
+                else if (k == SDLK_F9) { tools.hide_sprites = !tools.hide_sprites; GB_set_object_rendering_disabled(R, tools.hide_sprites); }
+                else if (k == SDLK_F10) { tools.hide_bg = !tools.hide_bg; GB_set_background_rendering_disabled(R, tools.hide_bg); }
+                else if (k >= SDLK_1 && k <= SDLK_9) {
+                    slot = k - SDLK_0;
+                    snprintf(note, sizeof note, "state slot %d", slot); note_until = SDL_GetTicks() + 1500;
+                }
+                else if (k == SDLK_F5 || k == SDLK_F7) {
+                    char dir[1100], path[1200];
+                    snprintf(dir, sizeof dir, "%sstates", exe_dir);
+                    _mkdir(dir);
+                    snprintf(path, sizeof path, "%s\\slot%d.state", dir, slot);
+                    int err = k == SDLK_F5 ? GB_save_state(R, path) : GB_load_state(R, path);
+                    snprintf(note, sizeof note, "%s slot %d%s", k == SDLK_F5 ? "saved" : "loaded", slot, err ? " FAILED" : "");
+                    note_until = SDL_GetTicks() + 1500;
+                }
+                else if (k == SDLK_F6) {
+                    GB_set_cheats_enabled(R, !GB_cheats_enabled(R));
+                    snprintf(note, sizeof note, "cheats %s", GB_cheats_enabled(R) ? "ON" : "off");
+                    note_until = SDL_GetTicks() + 1500;
+                }
+                else if (k == SDLK_F12) {
+                    char dir[1100], path[1200];
+                    snprintf(dir, sizeof dir, "%sscreenshots", exe_dir);
+                    _mkdir(dir);
+                    snprintf(path, sizeof path, "%s\\shot_%llu.bmp", dir, (unsigned long long)frame_count);
+                    write_bmp(path, frame_out);
+                    snprintf(note, sizeof note, "screenshot saved"); note_until = SDL_GetTicks() + 1500;
                 }
             }
         }
@@ -337,10 +475,34 @@ int main(int argc, char **argv)
         }
         live_mask = m;
 
+        /* rewind: hold R. Two pops per displayed frame = 1x speed backwards. */
+        if (ks[SDL_SCANCODE_R]) {
+            GB_rewind_pop(R);
+            GB_rewind_pop(R);
+        }
+        else {
+            GB_rewind_push(R);
+        }
+
+        int ww, wh;
+        SDL_GetRendererOutputSize(ren, &ww, &wh);
+        int scale = ww / W < wh / H ? ww / W : wh / H;
+        if (scale < 1) scale = 1;
+        SDL_Rect game = {(ww - W * scale) / 2, (wh - H * scale) / 2, W * scale, H * scale};
         SDL_UpdateTexture(tex, NULL, frame_out, W * 4);
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
         SDL_RenderClear(ren);
-        SDL_RenderCopy(ren, tex, NULL, NULL);
+        SDL_RenderCopy(ren, tex, NULL, &game);
+        fps_n++;
+        if (SDL_GetTicks() - fps_t0 >= 500) { fps = fps_n * 1000.0 / (SDL_GetTicks() - fps_t0); fps_n = 0; fps_t0 = SDL_GetTicks(); }
+        tools_draw_text_overlays(ren, game, fps);
+        if (ks[SDL_SCANCODE_R]) { snprintf(note, sizeof note, "<< rewinding"); note_until = SDL_GetTicks() + 200; }
+        if (note[0] && SDL_GetTicks() < note_until) {
+            SDL_Color c = {255, 255, 255, 255};
+            text_draw(ren, game.x + 8, game.y + 8, note, c, scale * 4 < 12 ? 12 : scale * 4);
+        }
         SDL_RenderPresent(ren);
+        tools_viewer_update();
 
         if (audio_dev) {
             if (!fast && SDL_GetQueuedAudioSize(audio_dev) < 48000 * 4 / 8) {
@@ -361,6 +523,14 @@ int main(int argc, char **argv)
     }
 
     if (opt_screenshot && !opt_screenshot_every) write_bmp(opt_screenshot, frame_out);
+    if (opt_save_state) GB_save_state(R, opt_save_state);
+    if (opt_read_trace) {
+        FILE *f = fopen(opt_read_trace, "w");
+        for (int i = 0; f && i < 65536; i++) if (rt_tab[i].count)
+            fprintf(f, "%02X:%04X n=%u range=%04X-%04X bank=%u last=%04X\n", rt_tab[i].key >> 16, rt_tab[i].key & 0xFFFF,
+                    rt_tab[i].count, rt_tab[i].lo, rt_tab[i].hi, rt_tab[i].rbank, rt_tab[i].last);
+        if (f) fclose(f);
+    }
     if (hash_log) fclose(hash_log);
     if (opt_coverage) {
         int n = rc_write_coverage(opt_coverage, false);
@@ -380,6 +550,6 @@ int main(int argc, char **argv)
             (unsigned long long)rc_reasons.forced, (unsigned long long)rc_reasons.boot, (unsigned long long)rc_reasons.halted,
             (unsigned long long)rc_reasons.ei, (unsigned long long)rc_reasons.irq);
     rc_print_forced_hist(stderr);
-    if (!opt_headless) SDL_Quit();
+    if (!opt_headless) { tools_shutdown(); SDL_Quit(); }
     return 0;
 }

@@ -1,0 +1,304 @@
+/* tools.c - collision overlay, sprite boxes, info/help text, tiles+maps+level viewer window. */
+#include <stdio.h>
+#include <string.h>
+#include "rc_runtime.h"
+#include "rc_dispatch.h"
+#include "tools.h"
+#include "text.h"
+
+tools_flags_t tools;
+
+/* ---------------- game RAM access ---------------- */
+static uint8_t wram(uint16_t addr)
+{
+    if (addr >= 0xFF80) return R->hram[addr - 0xFF80];
+    if (addr < 0xD000) return R->ram[addr - 0xC000];
+    /* the level tables (D300-D6FF) live in WRAM bank 1, whatever bank is mapped right now */
+    return R->ram[1 * 0x1000 + (addr - 0xD000)];
+}
+
+static uint8_t rom_byte(uint8_t bank, uint16_t addr)
+{
+    size_t off = addr < 0x4000 ? addr : (size_t)bank * 0x4000 + (addr - 0x4000);
+    return off < R->rom_size ? R->rom[off] : 0;
+}
+
+/* Reverse-engineered (see docs/reverse-engineering.md):
+   C1C5 = ROM bank holding the level map, FFA9 = map width in 16x16 metatiles,
+   D300/D400[row+1] = row pointer lo/hi, C117/C118 = map address of the camera's
+   top-left metatile, C11A/C119 low nibbles = fine scroll X/Y,
+   D500[metatile] = solidity type, D600[metatile] = special type. */
+bool level_info(level_info_t *li)
+{
+    memset(li, 0, sizeof(*li));
+    li->bank = wram(0xC1C5);
+    li->width = wram(0xFFA9);
+    if (li->bank == 0 || li->bank >= RC_ROM_BANKS || li->width < 10 || li->width > 128) return false;
+    li->row0 = wram(0xD301) | (wram(0xD401) << 8);
+    if (li->row0 < 0x4000 || li->row0 >= 0x8000) return false;
+    unsigned rows = 1;
+    while (rows < 254) {
+        uint16_t p = wram(0xD301 + rows) | (wram(0xD401 + rows) << 8);
+        if (p != (uint16_t)(li->row0 + rows * li->width)) break;
+        rows++;
+    }
+    if (rows < 9) return false;
+    li->rows = rows;
+    uint16_t cam = wram(0xC117) | (wram(0xC118) << 8);
+    if (cam < li->row0) return false;
+    unsigned rel = cam - li->row0;
+    li->cam_row = rel / li->width;
+    li->cam_col = rel % li->width;
+    if (li->cam_row >= rows) return false;
+    li->fine_x = wram(0xC11A) & 15;
+    li->fine_y = wram(0xC119) & 15;
+    li->valid = true;
+    return true;
+}
+
+uint8_t level_metatile(const level_info_t *li, unsigned row, unsigned col)
+{
+    return rom_byte(li->bank, (uint16_t)(li->row0 + row * li->width + col));
+}
+uint8_t level_solid_type(uint8_t mt) { return wram(0xD500 + mt); }
+uint8_t level_special_type(uint8_t mt) { return wram(0xD600 + mt); }
+
+/* colour for a cell, 0 = none */
+static uint32_t cell_color(uint8_t mt)
+{
+    uint8_t t = level_solid_type(mt), s = level_special_type(mt);
+    switch (t) {
+        case 1: return 0xFFE02828;          /* solid */
+        case 7: return 0xFF28C828;          /* one-way platform (stand on top, pass through) */
+        case 14: case 15: case 16: case 17: return 0xFF3C3CFF;  /* slopes */
+    }
+    switch (s) {
+        case 0: return 0;
+        case 2: return 0xFFF0DC00;
+        case 4: return 0xFFFF00FF;
+        case 5: return 0xFF00E6E6;
+        case 6: return 0xFFFF8C00;
+        case 7: return 0xFF963CFF;
+        default: return 0xFFFFFFFF;
+    }
+}
+
+static inline uint32_t blend(uint32_t a, uint32_t b)
+{
+    return 0xFF000000u | ((((a >> 16) & 0xFF) + ((b >> 16) & 0xFF)) / 2) << 16 |
+           ((((a >> 8) & 0xFF) + ((b >> 8) & 0xFF)) / 2) << 8 | (((a & 0xFF) + (b & 0xFF)) / 2);
+}
+
+static void rect_outline(uint32_t *dst, int x, int y, int w, int h, uint32_t c)
+{
+    for (int i = x; i < x + w; i++) {
+        if (i < 0 || i >= 160) continue;
+        if (y >= 0 && y < 144) dst[y * 160 + i] = c;
+        if (y + h - 1 >= 0 && y + h - 1 < 144) dst[(y + h - 1) * 160 + i] = c;
+    }
+    for (int j = y; j < y + h; j++) {
+        if (j < 0 || j >= 144) continue;
+        if (x >= 0 && x < 160) dst[j * 160 + x] = c;
+        if (x + w - 1 >= 0 && x + w - 1 < 160) dst[j * 160 + x + w - 1] = c;
+    }
+}
+
+void tools_compose(uint32_t *dst, const uint32_t *src)
+{
+    memcpy(dst, src, 160 * 144 * 4);
+    if (tools.collision) {
+        level_info_t li;
+        if (level_info(&li)) {
+            /* the playfield is the top 128 lines; the HUD (window layer) covers the rest */
+            unsigned field_h = (R->io_registers[GB_IO_LCDC] & 0x20) && R->io_registers[GB_IO_WY] < 144 ?
+                               R->io_registers[GB_IO_WY] : 144;
+            for (unsigned sy = 0; sy < field_h; sy++) {
+                unsigned cy = (sy + li.fine_y) / 16, row = li.cam_row + cy;
+                if (row >= li.rows) continue;
+                for (unsigned sx = 0; sx < 160; sx++) {
+                    unsigned cx = (sx + li.fine_x) / 16, col = li.cam_col + cx;
+                    if (col >= li.width) continue;
+                    uint32_t c = cell_color(level_metatile(&li, row, col));
+                    if (!c) continue;
+                    bool edge = ((sx + li.fine_x) & 15) == 0 || ((sy + li.fine_y) & 15) == 0;
+                    dst[sy * 160 + sx] = edge ? c : blend(dst[sy * 160 + sx], c);
+                }
+            }
+        }
+    }
+    if (tools.sprites) {
+        bool tall = R->io_registers[GB_IO_LCDC] & 4;
+        for (int i = 0; i < 40; i++) {
+            int y = R->oam[i * 4] - 16, x = R->oam[i * 4 + 1] - 8;
+            if (R->oam[i * 4] == 0 || R->oam[i * 4] >= 160 || R->oam[i * 4 + 1] == 0 || R->oam[i * 4 + 1] >= 168) continue;
+            rect_outline(dst, x, y, 8, tall ? 16 : 8, 0xFFFFFF00);
+        }
+    }
+}
+
+/* ---------------- text overlays ---------------- */
+static const char *help_text =
+    "F1  this help              F2  tiles / maps / level viewer\n"
+    "F3  sprite boxes           F4  info panel\n"
+    "F5  save state             F7  load state      1-9 state slot\n"
+    "F6  cheats on/off (cheats.txt next to the exe)\n"
+    "F8  collision overlay      F9  hide sprites    F10 hide background\n"
+    "F11 fullscreen             F12 screenshot\n"
+    "Tab fast-forward           hold R  rewind      Esc quit\n"
+    "\nCollision: red solid, green one-way platform, blue slope,\n"
+    "yellow/cyan/magenta/orange/purple = special tile types";
+
+void tools_draw_text_overlays(SDL_Renderer *ren, SDL_Rect game, double fps)
+{
+    int px = game.w / 60;
+    if (px < 10) px = 10;
+    SDL_Color white = {255, 255, 255, 255}, yellow = {255, 230, 80, 255};
+    int y = game.y + 4;
+    if (tools.help) {
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 170);
+        SDL_RenderFillRect(ren, &game);
+        y += text_draw(ren, game.x + 8, y, help_text, white, px);
+    }
+    if (tools.info) {
+        char buf[512];
+        level_info_t li;
+        bool ok = level_info(&li);
+        uint64_t tot = rc_stats.blocks_run + rc_stats.interp_steps;
+        int n = snprintf(buf, sizeof buf, "%.0f fps   %.1f%% recompiled dispatch   misses %llu\n",
+                         fps, tot ? 100.0 * rc_stats.blocks_run / tot : 0.0, (unsigned long long)rc_stats.misses);
+        if (ok) {
+            n += snprintf(buf + n, sizeof buf - n,
+                          "level map bank %02X  %ux%u metatiles\ncamera metatile (%u,%u) fine %u,%u\n"
+                          "pos? FFA3=%04X FFA5=%04X  ROM bank %02X  WRAM bank %u",
+                          li.bank, li.width, li.rows, li.cam_col, li.cam_row, li.fine_x, li.fine_y,
+                          wram(0xFFA3) | wram(0xFFA4) << 8, wram(0xFFA5) | wram(0xFFA6) << 8,
+                          R->mbc_rom_bank & 63, R->cgb_ram_bank);
+        }
+        else {
+            n += snprintf(buf + n, sizeof buf - n, "(no platform-stage level map active)\nROM bank %02X  WRAM bank %u",
+                          R->mbc_rom_bank & 63, R->cgb_ram_bank);
+        }
+        text_draw(ren, game.x + 6, game.y + game.h - px * 6, buf, yellow, px);
+    }
+}
+
+/* ---------------- viewer window ---------------- */
+static SDL_Window *vwin;
+static SDL_Renderer *vren;
+static SDL_Texture *t_tiles, *t_map0, *t_map1, *t_level;
+static uint32_t tiles_px[256 * 192], map_px[256 * 256];
+static uint32_t *level_px;
+static unsigned level_w, level_h;
+#define VW 1180
+#define VH 860
+
+static void viewer_open(void)
+{
+    vwin = SDL_CreateWindow("Rugrats in Paris - tiles, maps and level collision", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
+                            VW, VH, SDL_WINDOW_RESIZABLE);
+    vren = SDL_CreateRenderer(vwin, -1, SDL_RENDERER_ACCELERATED);
+    SDL_RenderSetLogicalSize(vren, VW, VH);
+    t_tiles = SDL_CreateTexture(vren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, 256, 192);
+    t_map0 = SDL_CreateTexture(vren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, 256, 256);
+    t_map1 = SDL_CreateTexture(vren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, 256, 256);
+}
+
+static void viewer_close(void)
+{
+    if (t_level) SDL_DestroyTexture(t_level);
+    t_level = NULL; level_w = level_h = 0;
+    if (vren) SDL_DestroyRenderer(vren);
+    if (vwin) SDL_DestroyWindow(vwin);
+    vwin = NULL; vren = NULL;
+}
+
+void tools_viewer_event(SDL_Event *e)
+{
+    if (e->type == SDL_WINDOWEVENT && e->window.event == SDL_WINDOWEVENT_CLOSE && vwin &&
+        e->window.windowID == SDL_GetWindowID(vwin)) {
+        tools.viewer = false;
+    }
+}
+
+void tools_viewer_update(void)
+{
+    if (!tools.viewer) { if (vwin) viewer_close(); return; }
+    if (!vwin) viewer_open();
+    SDL_Color white = {255, 255, 255, 255};
+    SDL_SetRenderDrawColor(vren, 24, 24, 30, 255);
+    SDL_RenderClear(vren);
+
+    GB_draw_tileset(R, tiles_px, GB_PALETTE_BACKGROUND, 0);
+    SDL_UpdateTexture(t_tiles, NULL, tiles_px, 256 * 4);
+    SDL_Rect r1 = {10, 26, 512, 384};
+    SDL_RenderCopy(vren, t_tiles, NULL, &r1);
+    text_draw(vren, 10, 6, "VRAM tiles (bank 0 | bank 1), BG palette 0", white, 14);
+
+    GB_draw_tilemap(R, map_px, GB_PALETTE_AUTO, 0, GB_MAP_9800, GB_TILESET_AUTO);
+    SDL_UpdateTexture(t_map0, NULL, map_px, 256 * 4);
+    GB_draw_tilemap(R, map_px, GB_PALETTE_AUTO, 0, GB_MAP_9C00, GB_TILESET_AUTO);
+    SDL_UpdateTexture(t_map1, NULL, map_px, 256 * 4);
+    SDL_Rect r2 = {10, 440, 256, 256}, r3 = {276, 440, 256, 256};
+    SDL_RenderCopy(vren, t_map0, NULL, &r2);
+    SDL_RenderCopy(vren, t_map1, NULL, &r3);
+    /* visible area on the 9800 map */
+    SDL_SetRenderDrawColor(vren, 255, 255, 0, 255);
+    int scx = R->io_registers[GB_IO_SCX], scy = R->io_registers[GB_IO_SCY];
+    for (int dx = 0; dx <= 256; dx += 256) for (int dy = 0; dy <= 256; dy += 256) {
+        SDL_Rect v = {r2.x + scx - dx, r2.y + scy - dy, 160, 144};
+        SDL_RenderSetClipRect(vren, &r2);
+        SDL_RenderDrawRect(vren, &v);
+        SDL_RenderSetClipRect(vren, NULL);
+    }
+    text_draw(vren, 10, 420, "BG map 9800 (yellow = screen)      map 9C00 (window/HUD)", white, 14);
+
+    level_info_t li;
+    int lx = 560;
+    if (level_info(&li)) {
+        unsigned S = (VH - 60) / li.rows;
+        if (S < 2) S = 2;
+        if (S > 12) S = 12;
+        if (!t_level || level_w != li.width || level_h != li.rows) {
+            if (t_level) SDL_DestroyTexture(t_level);
+            level_w = li.width; level_h = li.rows;
+            t_level = SDL_CreateTexture(vren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, level_w, level_h);
+            level_px = SDL_realloc(level_px, level_w * level_h * 4);
+        }
+        for (unsigned r = 0; r < li.rows; r++) for (unsigned c = 0; c < li.width; c++) {
+            uint8_t mt = level_metatile(&li, r, c);
+            uint32_t col = cell_color(mt);
+            level_px[r * level_w + c] = col ? col : (mt ? 0xFF4A4A55 : 0xFF26262E);
+        }
+        SDL_UpdateTexture(t_level, NULL, level_px, level_w * 4);
+        SDL_Rect lr = {lx, 26, (int)(li.width * S), (int)(li.rows * S)};
+        if (lr.x + lr.w > VW - 10) { S = (VW - 10 - lx) / li.width; lr.w = li.width * S; lr.h = li.rows * S; }
+        SDL_RenderCopy(vren, t_level, NULL, &lr);
+        SDL_SetRenderDrawColor(vren, 255, 255, 255, 255);
+        SDL_Rect cam = {lr.x + (int)(li.cam_col * S), lr.y + (int)(li.cam_row * S), (int)(10 * S), (int)(8 * S)};
+        SDL_RenderDrawRect(vren, &cam);
+        char t[160];
+        snprintf(t, sizeof t, "Level collision: bank %02X, %ux%u (white = camera)", li.bank, li.width, li.rows);
+        text_draw(vren, lx, 6, t, white, 14);
+        text_draw(vren, lx + lr.w + 12, 30,
+                  "red   solid\ngreen one-way\nblue  slope\nyellow special 2\nmagenta special 4\ncyan  special 5\norange special 6\npurple special 7",
+                  white, 14);
+    }
+    else {
+        text_draw(vren, lx, 6, "No platform-stage level map active", white, 14);
+    }
+    SDL_RenderPresent(vren);
+}
+
+bool tools_parse_overlays(const char *list)
+{
+    if (strstr(list, "collision")) tools.collision = true;
+    if (strstr(list, "sprites")) tools.sprites = true;
+    return true;
+}
+
+void tools_shutdown(void)
+{
+    viewer_close();
+    text_shutdown();
+}

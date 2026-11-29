@@ -21,7 +21,8 @@ The game's SM83 machine code is translated to C ahead of time and compiled with 
 | Interpreter fallback for anything not recompiled | ✅ logs it so the next build covers it |
 | Keyboard + game controller, integer-scaled window, fullscreen, fast-forward | ✅ |
 | Audio | ✅ |
-| Saves | Not needed: the cartridge has no save RAM (the game uses passwords) |
+| Saves | Not needed: the cartridge has no save RAM (the game uses passwords). Save states and rewind are built in. |
+| Research tools | Collision overlay, level collision map, tile/map viewer, sprite boxes, RAM search, disassembler |
 
 What still runs in the interpreter: the boot ROM; `HALT`/`STOP` (they do nothing between interrupts); the game's OAM-DMA routine, which it copies to HRAM and so isn't ROM code; and any ROM path the code discovery hasn't seen yet. In a 30,000-frame random-input run that last group came to 137 dispatches.
 
@@ -54,9 +55,37 @@ The first build takes a couple of minutes: a minute or two of headless tracing, 
 | B | Z | B / X |
 | Start | Enter | Start |
 | Select | Backspace / Right Shift | Back |
-| Fast-forward (toggle) | Tab | |
-| Fullscreen | F11 / Alt+Enter | |
-| Quit | Esc | |
+
+| Key | Extra |
+|---|---|
+| F1 | help overlay with every key |
+| F2 | **viewer window**: VRAM tiles, both BG maps with the visible screen marked, and the whole level's collision map with the camera marked |
+| F3 | sprite boxes (every OAM sprite outlined) |
+| F4 | info panel: fps, recompiled share, level map, camera metatile, banks |
+| F8 | **collision overlay**: red solid, green one-way platform, blue slope, other colours for special tiles (ladders, switches, hazards) |
+| F9 / F10 | hide sprites / hide background |
+| F5 / F7, 1–9 | save / load state, pick a slot (saved in `states\` next to the exe) |
+| hold R | rewind (up to 60 s) |
+| F6 | cheats on/off (see below) |
+| F12 | screenshot (saved in `screenshots\`) |
+| Tab | fast-forward |
+| F11 / Alt+Enter | fullscreen |
+| Esc | quit |
+
+![Collision overlay (F8) and sprite boxes (F3) in the Reptar-bot factory](docs/overlay.png)
+
+### Cheats
+
+Put a `cheats.txt` next to the exe with one cheat per line: `Name = CODE[, CODE…]`. GameShark codes (`01VVAAAA`) work as-is and are toggled with F6. They work through SameBoy's cheat engine, so they also apply to recompiled code. Game Genie codes patch ROM *reads*. They affect data, but not instructions that have already been recompiled into C. Built-in named cheats (infinite energy, timer freeze, level select) will come once those RAM addresses are confirmed; see [docs/reverse-engineering.md](docs/reverse-engineering.md).
+
+## Glitch hunting
+
+The overlay and the level viewer come from reverse-engineering the game's collision system ([details](docs/reverse-engineering.md)). Levels are grids of 16×16 metatiles. Each metatile ID has a solidity type (`D500` table) and a special type (`D600` table). Rendering the factory tower's full collision map turned up these candidates, none tested in-game yet:
+
+1. **Pillar slot (rows 69–75)**: both solid pillars, at columns 6–7 and 16–17, are missing collision on row 72. That leaves a one-metatile (16 px) gap leading into a sealed dark room between them. Standing Tommy is taller than the gap, but anything that shrinks his hitbox, such as crawling or a damage animation, may fit through.
+2. **Every floor is a one-way platform**, including the bottom floor you start on. Below the last row (210), the row-pointer table keeps going into whatever ROM data follows the map, so dropping through the starting floor would read garbage collision.
+3. **Above the top**: the tower is open above row 0. A probe above it wraps to row-pointer entry 0, which points at the 42 bytes just before the map.
+4. **Slope-to-corner seams**: each slope ends in a single solid cell right next to a one-way platform (rows 17–19, 29–33, 49–54, 121–124, 133–143, 181–185). These are the usual spots for zips and corner clips.
 
 ## How it works
 
@@ -98,6 +127,11 @@ RugratsParis.exe [rom.gbc] [options]
   --fuzz-from N        random input from frame N (deterministic, --seed N)
   --steplog FILE       log CPU state at every step between --steplog-from/--steplog-to frames
   --scale N            initial window scale (default 4)
+  --overlay LIST       collision,sprites overlays, also drawn into screenshots
+  --load-state FILE    load a save state at start;  --save-state FILE  save one at exit
+  --poke F:ADDR=HEX    write bytes to RAM at frame F (repeatable)
+  --dump-ram PREFIX    dump WRAM+HRAM every --dump-every N frames (for tools/ramsearch.py)
+  --read-trace FILE    interpreter mode: log which code reads which ROM/RAM ranges
 ```
 
 `RugratsParis_cli.exe` is the same program as a console app, for logs and headless runs.
@@ -109,6 +143,12 @@ build.ps1               one-command build (tools → trace → recompile → com
 tools/recomp.py         the SM83 → C static recompiler
 tools/verify.ps1        recompiled-vs-interpreter differential test
 tools/stepdiff.py       finds the first diverging block in two step logs
+tools/disasm.py         small SM83 disassembler (reverse engineering)
+tools/ramsearch.py      RAM search over --dump-ram dumps
+tools/levelmap.py       renders a level's full collision map from a RAM dump
+tools/wallgaps.py       scans a level for gaps in its outer walls
+runtime/tools.c         overlays, viewer window, collision decoding
+runtime/text.c          overlay text (GDI)
 tools/setup-tools.ps1   fetches llvm-mingw, SDL2 and Ninja (pinned SHA-256)
 runtime/rc_runtime.h    helpers the generated code calls (cycle-exact bus access, ALU)
 runtime/rc_bridge.c     builds SameBoy's interpreter and exposes its cycle_write()
@@ -125,17 +165,14 @@ third_party/SameBoy     git submodule, v1.0.5
 * If the cartridge bank changes while code runs from the switchable bank, the block exits and re-dispatches. That's correct, but not the fastest path.
 * Windows x64 only for now. The runtime is portable C and SDL2, so Linux and macOS builds should be straightforward.
 * No in-game menu yet: options are keyboard shortcuts and command-line flags.
+* The collision overlay and level viewer understand the side-scrolling stages. The minigames and the plane stage use other layouts that aren't decoded yet.
 
 ## Roadmap
 
-The recompiler works, so extras can be added on top of the game:
-
-* **Debug and research tools:** tile and tilemap viewer, a collision-map overlay showing where the solid ground really is, sprite and hitbox overlay, and live RAM watch for position, speed and state.
-* **Glitch hunting:** documented spots where the collision or the camera can break, with screenshots.
-* **Cheats:** infinite energy, level select, timer freeze, moon jump and others, as code-level patches and RAM freezes.
-* **Quality of life:** save states, rewind, turbo, remappable controls, screenshot key.
-* **Widescreen:** render the extra map columns the game already has in VRAM beyond the 160-pixel window.
-
+* **Done:** tile and map viewer, level collision map, collision overlay, sprite boxes, layer toggles, save states, rewind, fast-forward, screenshots, GameShark cheats.
+* **Next:** test the glitch candidates above in-game; a working teleport and free camera; built-in named cheats (energy, timer, lives, level select); per-object hitbox overlay from the object table; RAM watch for position and speed.
+* **Widescreen:** the game redraws a 160 px-wide tile buffer each frame (`C280`), so widescreen means widening that buffer and the camera, not just showing more of VRAM. It's possible, but it needs the camera code patched.
+* **Quality of life:** remappable controls, an in-game options menu, Linux and macOS builds.
 ## Credits and legal
 
 * **[SameBoy](https://github.com/LIJI32/SameBoy)** by Lior Halphon (MIT). Hardware emulation, interpreter and boot ROM.
