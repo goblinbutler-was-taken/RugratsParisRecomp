@@ -28,10 +28,10 @@ What still runs in the interpreter: the boot ROM; `HALT`/`STOP` (they do nothing
 
 ## Download
 
-[**Releases**](https://github.com/trevynmace/RugratsParisRecomp/releases) are built by GitHub Actions on every `v*` tag:
+[**Releases**](https://github.com/goblinbutler-was-taken/RugratsParisRecomp/releases) are built by GitHub Actions on every `v*` tag:
 
 * **`…-windows-x64-interpreter.zip`**: ready to play with your own ROM. It runs the game through SameBoy's interpreter and includes every tool below (collision overlay, level viewer, save states, rewind, cheats). It contains no game code, which is why it can be distributed.
-* **`…-source-kit.zip`**: this repository with SameBoy bundled, for the native build below without needing git.
+* **`RugratsParisRecomp-<version>-windows-x64.zip`**: the build kit, meaning this repository with SameBoy bundled under one top-level folder. Unzip it and run `build.ps1 -Rom <your ROM> -NoPrompt` (unattended: no prompts or windows; exit code 0 only when `build\RugratsParis.exe` exists). Launchers such as Recompendium use exactly this.
 
 The **natively recompiled** exe is never offered as a download, because it contains the game's code translated to C. You build it on your machine from your own ROM.
 
@@ -40,14 +40,11 @@ The **natively recompiled** exe is never offered as a download, because it conta
 Requirements (Windows 10/11, x64):
 
 * **Your ROM**: `Rugrats in Paris - The Movie (USA)` for Game Boy Color, SHA-1 `f4cdc771299e9e6539443a9c9d62d3842877e618`.
-* **CMake** 3.20+: either standalone CMake, or Visual Studio with its CMake component (found automatically).
-* **Python 3** (runs the recompiler).
-* Git, to clone with the SameBoy submodule.
-
-The compiler (llvm-mingw clang), SDL2 and Ninja are downloaded by the build into `.tools/`. Every download is checked against a pinned SHA-256, and nothing is installed system-wide.
+* Nothing else needs to be installed. The build downloads its own pinned tools into `.tools/`: llvm-mingw clang, SDL2, Ninja, a portable CMake and the python.org embeddable Python. Every download is checked against a pinned SHA-256, and nothing is installed system-wide or needs admin rights.
+* Git only if you clone. The release zip `RugratsParisRecomp-<version>-windows-x64.zip` already includes the SameBoy sources.
 
 ```powershell
-git clone --recursive https://github.com/trevynmace/RugratsParisRecomp.git
+git clone --recursive https://github.com/goblinbutler-was-taken/RugratsParisRecomp.git
 cd RugratsParisRecomp
 .\build.ps1 -Rom "D:\path\to\Rugrats in Paris - The Movie (USA).gbc"
 .\build\RugratsParis.exe

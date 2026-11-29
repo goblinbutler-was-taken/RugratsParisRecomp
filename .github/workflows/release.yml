@@ -57,9 +57,16 @@ jobs:
           https://github.com/$env:GITHUB_REPOSITORY
           "@ | Set-Content dist/play/README.txt
           Compress-Archive -Path dist/play/* -DestinationPath "RugratsParis-$ver-windows-x64-interpreter.zip"
-          # source kit: repo + SameBoy submodule, no .git, so the native build works without git
-          $items = Get-ChildItem -Force | Where-Object { $_.Name -notin '.git', '.tools', 'build', 'dist' -and $_.Name -notlike '*.zip' }
-          Compress-Archive -Path $items.FullName -DestinationPath "RugratsParisRecomp-$ver-source-kit.zip"
+          # build kit: repo + SameBoy submodule sources under ONE top-level folder, no .git,
+          # no tools/build output. Unzip and run: build.ps1 -Rom <rom> -NoPrompt
+          $kit = "dist/kit/RugratsParisRecomp-$ver"
+          New-Item -ItemType Directory -Force $kit | Out-Null
+          $items = Get-ChildItem -Force | Where-Object { $_.Name -notin '.git', '.github', '.tools', 'build', 'dist', 'generated', 'work' -and $_.Name -notlike '*.zip' }
+          Copy-Item $items.FullName $kit -Recurse -Force
+          Get-ChildItem $kit -Recurse -Force -Filter .git | Remove-Item -Recurse -Force
+          Remove-Item "$kit/third_party/SameBoy/.github" -Recurse -Force   # SameBoy's CI test ROMs: not needed, and the kit carries no ROMs
+          if (Get-ChildItem $kit -Recurse -Include *.gb, *.gbc) { throw 'ROM file in kit' }
+          Compress-Archive -Path $kit -DestinationPath "RugratsParisRecomp-$ver-windows-x64.zip"
           Get-ChildItem *.zip | Format-Table Name, Length
 
       - name: Upload artifacts
@@ -77,7 +84,7 @@ jobs:
           $notes = @"
           **Interpreter edition** (``RugratsParis-*-interpreter.zip``): ready to play with your own ROM. SameBoy-based, all overlays and tools, no game code inside.
 
-          **Native recompiled build**: download the source kit (or clone with ``--recursive``) and run ``.\build.ps1 -Rom <your ROM>``. It recompiles the game from your ROM on your machine. The recompiled exe contains the game's code, so it is never distributed.
+          **Native recompiled build** (``RugratsParisRecomp-*-windows-x64.zip``): unzip and run ``.\build.ps1 -Rom <your ROM> -NoPrompt``. Nothing needs to be installed: it fetches its own pinned toolchain, CMake and Python. It recompiles the game from your ROM on your machine. The recompiled exe contains the game's code, so it is never distributed.
 
           Requires your own US ROM (SHA-1 ``f4cdc771299e9e6539443a9c9d62d3842877e618``).
           "@

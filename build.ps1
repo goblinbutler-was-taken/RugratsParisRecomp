@@ -12,6 +12,11 @@
   .\build.ps1 -Rom "D:\roms\Rugrats in Paris - The Movie (USA).gbc"
   .\build.ps1                 # reuses the ROM path from the last build
   .\build.ps1 -Verify         # also diff the result against the interpreter
+  .\build.ps1 -Rom <rom> -NoPrompt   # unattended (launchers): no prompts or windows,
+                                     # exit code 0 only if build\RugratsParis.exe was produced
+
+  Everything it needs (clang, SDL2, Ninja, CMake, Python) is downloaded into .tools\ with
+  pinned SHA-256 hashes; nothing has to be installed and no admin rights are needed.
 #>
 param(
     [string] $Rom,
@@ -20,11 +25,14 @@ param(
     [int] $TraceFrames = 40000,
     [int] $TraceSeeds = 4,
     [switch] $Verify,
-    [switch] $SkipTrace
+    [switch] $SkipTrace,
+    [switch] $NoPrompt
 )
 # native tools write warnings to stderr; failures are detected through $LASTEXITCODE
 $ErrorActionPreference = 'Continue'
+$ProgressPreference = 'SilentlyContinue'
 $root = $PSScriptRoot
+trap { Write-Host "build failed: $_" -ForegroundColor Red; exit 1 }
 $build = "$root\build"
 $work = "$root\work"
 $covDir = "$work\coverage"
@@ -46,26 +54,14 @@ if ($sha -ne $expectedSha1) {
 
 # ---------- tools ----------
 Step 'Locating tools'
-if (-not (Test-Path "$ToolsDir\llvm-mingw-20261117-ucrt-x86_64")) { & "$root\tools\setup-tools.ps1" -ToolsDir $ToolsDir }
+$need = 'llvm-mingw-20261117-ucrt-x86_64', 'SDL2-2.32.10', 'ninja-1.13.2', 'cmake-4.5.1-windows-x86_64', 'python-3.12.10-embed-amd64'
+if ($need | Where-Object { -not (Test-Path "$ToolsDir\$_") }) { & "$root\tools\setup-tools.ps1" -ToolsDir $ToolsDir }
 $llvm = (Resolve-Path "$ToolsDir\llvm-mingw-20261117-ucrt-x86_64").Path
 $sdl = (Resolve-Path "$ToolsDir\SDL2-2.32.10\x86_64-w64-mingw32").Path
-$ninja = "$ToolsDir\ninja-1.13.2\ninja.exe"
-if (-not (Test-Path $ninja)) { & "$root\tools\setup-tools.ps1" -ToolsDir $ToolsDir }
-if (-not $CMake) {
-    $cands = @()
-    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-    if (Test-Path $vswhere) {
-        foreach ($vs in (& $vswhere -all -products * -property installationPath)) {
-            $cands += "$vs\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
-        }
-    }
-    $cands += "$env:ProgramFiles\CMake\bin\cmake.exe"
-    $cands += (Get-Command cmake.exe -All -ErrorAction SilentlyContinue | Where-Object { $_.Source -notmatch 'msys|devkitPro|cygwin' }).Source
-    $CMake = $cands | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
-}
-if (-not $CMake) { throw 'CMake not found. Install CMake (or Visual Studio with the CMake component), or pass -CMake <path to cmake.exe>.' }
-$python = (Get-Command py.exe, python.exe, python3.exe -ErrorAction SilentlyContinue | Where-Object { $_.Source -notmatch 'msys|devkitPro|cygwin' } | Select-Object -First 1).Source
-if (-not $python) { throw 'Python 3 not found (needed for tools/recomp.py).' }
+$ninja = (Resolve-Path "$ToolsDir\ninja-1.13.2\ninja.exe").Path
+if (-not $CMake) { $CMake = (Resolve-Path "$ToolsDir\cmake-4.5.1-windows-x86_64\bin\cmake.exe").Path }
+# bundled embeddable Python (a Microsoft Store Python would hide writes under %LOCALAPPDATA%)
+$python = (Resolve-Path "$ToolsDir\python-3.12.10-embed-amd64\python.exe").Path
 $env:PATH = "$llvm\bin;$(Split-Path $ninja);$env:SystemRoot\System32;$env:SystemRoot"
 Write-Host "cmake:  $CMake`nclang:  $llvm`nSDL2:   $sdl`npython: $python"
 
@@ -100,7 +96,7 @@ if (-not $covFiles) { throw 'no coverage files' }
 
 # ---------- recompile ----------
 Step 'Recompiling SM83 -> C'
-& $python "$root\tools\recomp.py" $Rom "$root\generated" @covFiles --report "$work\recomp-report.txt"
+& $python -I "$root\tools\recomp.py" $Rom "$root\generated" @covFiles --report "$work\recomp-report.txt"
 if ($LASTEXITCODE) { throw 'recompiler failed' }
 
 # ---------- build ----------
@@ -115,4 +111,6 @@ if ($Verify) {
     & "$root\tools\verify.ps1" -Rom $Rom -Frames 6000
     & "$root\tools\verify.ps1" -Rom $Rom -Frames 20000 -FuzzFrom 2400 -Seed 3
 }
+if (-not (Test-Path "$build\RugratsParis.exe")) { Write-Host 'build failed: RugratsParis.exe was not produced' -ForegroundColor Red; exit 1 }
 Step "Done: $build\RugratsParis.exe"
+exit 0
