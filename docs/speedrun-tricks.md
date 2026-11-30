@@ -17,6 +17,99 @@ One game tick is 3 frames. Jump is **B**. Everything was tested on the default d
 | - | Cathedral | Gate A skip | none on the fastest line (backup only) | Proven |
 | - | Jungle | Remote plant pickup | none (costs ~2 s) | Proven from the stage start |
 
+## Round 3: neutral drops and moving jumps, stage by stage
+
+Every ledge on the fastest route was checked for a neutral drop, a drop + mid-air jump, and other ways off it, each
+measured in frames to a fixed point further on, from the same saved state. Input files and route maps are in
+`work/agents/round3/<stage>/` (proof inputs, `routes/*.png`). "Frames" are 60 per second.
+
+| # | Stage | Trick | Saves | Proof |
+|---|---|---|---|---|
+| 1 | Cathedral | East-face descent with every drop neutral (slope and floor edges) | 207 frames (3.45 s) | Full run from the stage start: clear at 4438 vs 4720 (all four cathedral items) |
+| 2 | Cave | Jump off the L2 lift early onto ledge (72, cols 6-8) | 234 frames, if it catches an earlier L3 car | From a saved state |
+| 3 | Factory | Conveyor jump on row 113 (belt carries you over the barrier floor) | 114 frames | From a saved state |
+| 4 | Factory | Conveyor jump off floor 135 onto belt 133 | 60 frames, one hit avoided | From a saved state |
+| 5 | Cathedral | Pyramid route on the climb (pillar 22 to 22,34-37) | 57 frames, no ninja hit | Full run |
+| 6 | Factory | Jump into tubes while walking instead of stopping under them | 12-36 frames per tube (7 tubes, ~160 total) | From saved states |
+| 7 | Factory | Row 123 gap: neutral drop + mid-air jump down to lever (133,4) | 27 frames | From a saved state |
+| 8 | Cathedral | Hop off the gate B top (exit touched in mid-air) | 27 frames | Full run |
+| 9 | Warehouse | Full jump from the lantern-F tray straight onto bridge 2 | 24 frames | From a saved state |
+| 10 | Jungle | Tap-jump (not walk) off the col-134 ledge | 3 frames | From a saved state |
+
+Per stage: cathedral 282 frames (4.70 s, one full run), factory ~402 frames (6.7 s, energy caveat below), jungle 3,
+temple 0, rope/tower 0 (a rope ride: no ledges, no jump), cave and warehouse: see their sections.
+
+**When a neutral drop pays.** He falls straight down (0 px/frame sideways) while a walk-off or jump keeps moving
+1 px/frame, so it only wins where the route goes straight down, turns back after the drop, or needs the mid-air jump to
+start below the ledge. That is why most stages gain nothing from it and the cathedral's stair descent gains a lot.
+
+**New engine facts.**
+- A landing that causes fall damage has no landing lag (the hit puts him in the standing state). It costs 1 energy.
+- After riding a factory tube down, B does nothing in the fall (steering still works).
+- A, and B into a tube, still work during landing lag; landing near the downstream end of a belt during the lag pushes
+  him off (brake in the air, or press B within ~6 frames of landing).
+
+### Cathedral (round 3 run: clear at 4438)
+
+Input file: `work/agents/round3/tower-final/inputs/full_v4.txt`, button-only from the stage start (energy ends at 8).
+1. **Pyramid route (57 frames).** From the first pillar (22,18-21): walk off its right edge, walk down the left pyramid,
+   B+RIGHT over the valley (the ninja stays below) onto the right pyramid's stairs, B+RIGHT again.
+   Inputs from frame 2259: `2259 RIGHT / 2381 RIGHT+B / 2426 RIGHT / 2478 RIGHT / 2535 RIGHT+B / 2580 RIGHT`.
+2. **Raven fix.** With the run 57 frames earlier, the raven near gate A hits the jump to the top-floor cap. Wait 15
+   frames on the top-left platform: `2973 - / 2988 RIGHT / 3006 RIGHT+B / 3052 RIGHT` (cap at 3138, no hit).
+3. **East-face descent (207 frames).** Let each cap drop land in the standing state on the stair slope (no direction
+   during the fall), then on each floor: **LEFT 11 frames, release** (falls straight onto the floor below, no lag),
+   **RIGHT 11 frames, release** (drops off the cap onto the next slope, no lag). Window: hold 11-13 frames, and the
+   release tick must be the edge-crossing tick. Each floor cycle is 186 frames instead of 255; done on floors 31, 49, 67.
+   Round 2's run pressed LEFT during the falls (normal fall, lag) and walked back right each floor.
+4. **Gate B skip** as before (B+LEFT under the row-67 floor), then **hop off the gate top**: B+LEFT the moment the
+   landing lag ends (B within 0-3 frames, held 3-12), then LEFT; the exit is touched in mid-air (27 frames).
+- The top-floor cap drop uses the fall-damage landing (no lag, 1 energy). Releasing RIGHT 428-430 frames after landing
+  on the cap gives a true neutral drop instead: 3 frames slower, no energy lost.
+- Ruled out: neutral drop + B on the climb's downward hops (3 frames worse each: no sideways movement); clearing gate B
+  with the mid-air jump (needs ~154 px, gets ~141); going under the stairs to skip floors 31/49.
+- Untested idea: about 10 climb steps jump straight up into a stair-end block after walking 33-42 frames; jumping with
+  the direction held should save most of that walking (`work/agents/round3/tower-final/tools/diag.py`).
+
+### Reptar factory (~402 frames found)
+
+The stage was measured as a chain of saved states from the start to the exit (12602 frames, 3:30). Each save below is
+measured from the same state as the normal way. Energy caveat: this line takes ~21 walker hits and the stage gives
+one +1, so energy was refilled in the test three times; a real run must jump several walkers (~21 frames each),
+starting with the three on row 89.
+- **Row 113 conveyor jump (114):** on the C belt (running with him), B+RIGHT, B held 30 frames; the belt push carries him
+  over the barrier floor and the slow D belt to tube (20,105)'s column.
+- **Floor 135 conveyor jump (60):** after lever (133,4), B+RIGHT held 30 onto belt 133 (now running right), walk off its
+  end with the belt's momentum.
+- **Tubes while moving:** tube (29,97) LEFT+B while walking (36, and a walker hit avoided), row-97 belt to tube (36,89)
+  B+RIGHT on the last belt tick (30), tube (9,97) up RIGHT+B while walking (30), tube (36,105) B+RIGHT from the D belt
+  (27), tube (4,41) LEFT+B on the slope (24), belt 60 to belt 61 tap hop instead of a full jump (21), tube (36,41)
+  RIGHT+B on the slope (12), tube (9,97) down: belt hop then DOWN (9), tube (20,185) exit: RIGHT for 18 frames then LEFT
+  (12, monitor 1 still counts).
+- **Row 123 gap neutral drop + mid-air jump (27):** hold LEFT to the gap, release on the edge-crossing tick, fall
+  straight, B+LEFT 42-44 frames after crossing, B held 30+, keep LEFT. The apex stays under the left floor of row 123;
+  he lands on belt 129 at x=250 instead of 285. Two 3-frame windows.
+- **Required lever, changes round 2's maze line:** after 6 lever presses the D belts run left, so belt 57 pushes away
+  from ledge (25,54). Go up the left side of the maze, press lever (57,36) on row 59 right (the one that looks like it
+  toggles nothing), come back to belt 57 and jump to (25,54). Lever (39,30) flips them back for the return.
+- Ruled out: neutral drops at row 163 / platform 175 / platform 185 / the row-123 gap on the way back / (25,54) toward
+  belt 57 (21 frames slower); skipping lever (145,36) by dropping off row 147 (a wall stops it); walking off row 59
+  right's left edge (misses belt 61); B after a tube ride down.
+
+### Jungle and temple (no neutral-drop saves)
+
+Every way down on the jungle route is a gap jump (a neutral drop has no sideways speed), a vine bridge or one of seven
+vines (each starts under a one-way floor in a walled shaft, and nothing lets go once on); in the temple every level
+change is a ladder. The only save is a tap-jump off the col-134 ledge (3 frames). Also: at the row-12 shelf end
+(col 61) jump the 4-tile gap (B+RIGHT, 9-frame window) rather than dropping (24 frames).
+
+**Temple light puzzle (solved from the code).** Stand on a stand tile and press A: the nearest mirror turns one step
+(presses can be tapped while walking across). A beam passing a node opens its wall for good; the exit opens when both
+beams cross node 24 (col 57 row 49). Presses from the start, default difficulty: stand col 101 row 23 A x2; col 80 row 23
+A x2; col 90 row 39 A x2; col 100 row 51 A x3; col 63 row 51 A x1; in the vase chamber, floor-46 stand A x1 (left vase)
+then x3 (right vase, beam up); floor-39 stand the same; floor-32 stand A x1 (5th vase); back at col 63 row 51 A x1;
+col 51 row 51 A x1: the exit opens. Confirmed by poking the final mirror values; not yet played from the start.
+
 ## Movement rules (shared code, every side-scrolling stage)
 
 - **Solids do not exist from below.** Upward movement is never collision-checked. Any tile 1-3 rows above the floor, in
