@@ -96,6 +96,40 @@ starting with the three on row 89.
   belt 57 (21 frames slower); skipping lever (145,36) by dropping off row 147 (a wall stops it); walking off row 59
   right's left edge (misses belt 61); B after a tube ride down.
 
+### Warehouse lantern dupe (how it works)
+
+**Correction to round 2:** the bridge to the second ladder needs **6** lantern counts, not 5 (bridge 1 needs 3).
+Round 2's test states carried a fake extra count from a warp. With A, B, C, E, F alone (5) the jump falls to floor 101.
+
+| Count | Bridge 1, row 113 | Bridge 2, row 89 |
+|---|---|---|
+| 1 / 2 / 3 | cols 13-16 / 13-18 / 13-24 (complete) | nothing |
+| 4 / 5 / 6 | complete | cols 69-70 / 67-70 / 62-70 |
+
+**Mechanism (bank 14).** The lantern handler (`14:4832`, every tick) counts a touch when Tommy is standing and the
+cell in `C239` is a lantern. The "already lit" list (`DC00` in WRAM bank 5) remembers **the 16-px cell Tommy stood in**,
+not which lantern it was. `C239` is only refreshed while Tommy is standing, so after a jump it still says "lantern" on
+the first standing tick after landing, while Tommy is in a new cell: +1 count, +100 points, one dupe per jump. Walking
+enemies call the same probe and overwrite `C239`, which is why it only works where no walker is active.
+
+- **F: works every time, any number of times.** Jump from under lantern F (col 53) and land in any other cell (the F
+  tray's cols 51/52/54, or the row-85 tray). Proof it worked: +100 points when the landing lag ends.
+  Single dupe on the way to bridge 2 (from 4 counts): `0 RIGHT / 12 RIGHT+B / 15 RIGHT / 110 RIGHT+B / 170 RIGHT`.
+  B any time while his centre is under F (about 13 frames walking right), B held 15 frames or less to land on the
+  row-85 tray, second B at frames 96-142. Costs 21 frames vs already having 6 counts. A second dupe first: a hop that
+  drifts one LEFT tick (3 px) back over the col-52 edge (the "slight angle"), then the same jump: +66 frames.
+- **C:** only sometimes (14 of 150 short right hops), depending on where the floor-89 east walker is.
+- **A, B, D, E:** never: walkers on floors 113 and 89 keep overwriting the probe.
+- **Route:** C cannot be skipped (the first ladder needs 3 and A, B can't be duped). Best: **A, B, C, F + 2 F dupes,
+  skipping E** (87 frames of dupes against an E detour of about 32 extra columns plus a climb, est. 8-9 s): **est. 7-8 s
+  saved** if the record run already dupes F once. Never touch D. The test states were built with warps, so enemy
+  positions differ from a real run; no walker was near F in any test.
+- **No other counted object can be doubled:** jungle plants use the same stale probe but flag the nearest plant;
+  cave valves, rope items, cathedral heads, factory monitors, temple mirrors, vases and levers all key on the object's
+  own cell or state.
+
+Files: `work/agents/round3/lantern-dupe/` (proof inputs and screenshot sheets in `proof/`, log in `notes.txt`).
+
 ### Jungle and temple (no neutral-drop saves)
 
 Every way down on the jungle route is a gap jump (a neutral drop has no sideways speed), a vine bridge or one of seven
@@ -177,9 +211,9 @@ are doors opened by levers; spikes and arcs never hurt; never hold B while walki
 
 ## Warehouse
 
-No quota. Lantern touches are counted: touches 1-2 build the first bridge, 3-5 build the second, the 6th does nothing.
-Cheapest five: A (105,31), B (105,42), E (81,23), F (80,53), C (104,81). Lantern D (93,79) is ~128 columns of walking.
-With 4 touches the jump from the tray (row 85, cols 55-59) misses bridge 2 by 5 px.
+No quota. Lantern touches are counted. (Round 3 correction: bridge 1 needs 3 counts and the bridge-2 jump needs 6,
+see "Warehouse lantern dupe" above; round 2's "5" came from a warp artefact.) Lanterns: A (105,31), B (105,42),
+E (81,23), F (80,53), C (104,81), D (93,79, ~128 columns of walking: never touch it).
 
 ## Cave
 
