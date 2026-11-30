@@ -69,8 +69,9 @@ jobs:
           Get-ChildItem $kit -Recurse -Force -Filter .git | Remove-Item -Recurse -Force
           Remove-Item "$kit/third_party/SameBoy/.github" -Recurse -Force   # SameBoy's CI test ROMs: not needed, and the kit carries no ROMs
           if (Get-ChildItem $kit -Recurse -Include *.gb, *.gbc) { throw 'ROM file in kit' }
-          Get-ChildItem $kit -Recurse -Force | ForEach-Object { $_.LastWriteTime = [datetime]'2020-01-01' }
-          (Get-Item $kit).LastWriteTime = [datetime]'2020-01-01'
+          Get-ChildItem $kit -Recurse -File -Force | ForEach-Object { $_.LastWriteTime = [datetime]'2020-01-01' }
+          # folders last and deepest first, so nothing touches a folder after it is stamped
+          @(Get-ChildItem $kit -Recurse -Directory -Force | Sort-Object { $_.FullName.Length } -Descending) + @(Get-Item $kit) | ForEach-Object { $_.LastWriteTime = [datetime]'2020-01-01' }
           Compress-Archive -Path $kit -DestinationPath "RugratsParisRecomp-$ver-windows-x64.zip"
           Get-ChildItem *.zip | Format-Table Name, Length
 

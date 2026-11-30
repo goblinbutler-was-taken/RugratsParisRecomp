@@ -65,6 +65,29 @@ Dead ends, so they aren't retried: `C7EC` (an animation counter, 6→0 every 3 f
 Writing `C780/C782` alone works for short hops. Further away, the camera, which eases toward its own position at about 1–2 px per frame, is left behind. Objects outside the camera view are frozen and hidden, so the player vanishes until it catches up. The warp (`--warp col,row`, or clicking the level map in the F2 viewer) therefore sets the player **and** the camera together for 20 frames. The camera is the map pointer `C117/C118`, the fine scroll in the low nibbles of `C119/C11A`, and its world position at `FF9F/FFA0` (X) and `FFA1/FFA2` (Y). The game redraws the playfield from the map pointer every frame, so this is safe.
 
 The game never pushes the player out of solid tiles. Placed inside a pillar, Tommy stays there.
+## Progress, level select and passwords (WRAM bank 1)
+
+| Address | Meaning |
+|---|---|
+| `DA25` | retries (continues), set to 5 at a new game (`1D:7A35`), `dec` on YES at `1D:703B`, 0 means game over (`1D:70E9`) |
+| `DA0B` | tickets (cost subtracted at `1D:6D93`, +5 per win at `1D:7C1D`, capped at 50) |
+| `DA1B` | difficulty (0/1), set by the Options screen at `1D:7AAB` |
+| `DA10` | stages-done mask (`7F` = all), `DA0C` = chapter 0–4, `DA0D` = hub cursor node, `DA2C` = game state (`1D` = briefing, `07` = password screen, `21` = fail screen) |
+| `DA11` | activity started from the briefing screen (read at `1D:77EE`): 00/0F final stage, 01 whack-a-mole, 02 shooting gallery, 03 Big Ben plane, 04 minigame, 05 Reptar factory, 06 fishing pond, 07 strength test, 08 temple, 09 fish catch, 0A jungle, 0B basketball, 0C tower/rope, 0D cave, 0E warehouse |
+| `DA3B–DA42` | password being typed (ASCII). `1D:7500` compares it with 8 plain strings at `1D:7522`; `1D:73BA` loads 7 progress bytes from `1D:7433 + 7*index` |
+
+## Player physics and damage
+
+| Address | Meaning |
+|---|---|
+| `C18B` | post-hit invulnerability timer: set to `1E` by the damage routine (`13:4333`, also `13:4249`), counts down per tick at `00:05A7`; while nonzero, enemy contact is skipped (`13:4099`, `13:417E`) and Tommy blinks (bit 2 of `C788`) |
+| `C792` | vertical speed (signed, down = +), added to Y at `00:2A03`; gravity +1 per tick (`00:2B22`), max fall 6 |
+| `C12B` | jump-hold counter: the jump routine `00:25B0` keeps speed at −4 while it is < 9 |
+| `C794/C795` | address of the player's state routine (`25B0` jump, `2732` falling, `215E` standing); `C796` = step |
+| `C174` / `C1B3` | collectibles picked up / the stage's quota (from `00:1A67` by stage `C1B4` and difficulty); the HUD shows `C1B3 − C174`. At the exit, quota met = next stage (result `CF8C=2`), not met = back to the map |
+
+Walking speed is a constant in the code: ±3 px per tick at `00:2302`/`00:2357` (ground) and `00:26EC`/`00:2725` (air).
+
 ## Not found yet
 
-Lives, the full object table layout, the minigame and plane-stage equivalents, and the level-select variables.
+The full object table layout, and the minigame and plane-stage equivalents of the collision tables.

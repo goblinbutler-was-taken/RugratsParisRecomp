@@ -41,7 +41,9 @@ void tools_shutdown(void);
 bool tools_parse_overlays(const char *list);   /* "collision,sprites" for headless runs */
 
 
-typedef struct { bool energy, timer; } tools_cheats_t;
+typedef struct { bool energy, timer, retries, tickets, invincible, items, moonjump, airjump; } tools_cheats_t;
+void tools_set_buttons(unsigned mask);   /* the frame's Game Boy buttons (bit 5 = B) */
+const char *tools_level_select_step(int dir);   /* PgUp/PgDn on the briefing screen */
 extern tools_cheats_t cheats;
 void tools_cheats_update(void);            /* call after changing `cheats` */
 void tools_warp_to(int anchor_x, int anchor_y);

@@ -72,7 +72,9 @@ The first build takes a minute or two, mostly downloading the tools. The code ad
 | F9 / F10 | hide sprites / hide background |
 | F5 / F7, 1–9 | save / load state, pick a slot (saved in `states\` next to the exe, or in `--data DIR` / `RECOMPLAUNCHER_DATA` when set) |
 | hold R | rewind (up to 60 s) |
-| F6 | cheats on/off: infinite energy, frozen timer, plus your `cheats.txt` codes |
+| F6 | cheats on/off: infinite energy, frozen timer, invincibility, all collectibles, infinite retries, max tickets, plus your `cheats.txt` codes |
+| Home | moon jump (hold B) + mid-air jump (tap B) on/off |
+| PgUp / PgDn | level select, on any stage's briefing screen (then START) |
 | F12 | screenshot (saved in `screenshots\`) |
 | Tab | fast-forward |
 | F11 / Alt+Enter | fullscreen |
@@ -82,19 +84,43 @@ The first build takes a minute or two, mostly downloading the tools. The code ad
 
 ### Cheats
 
-Put a `cheats.txt` next to the exe with one cheat per line: `Name = CODE[, CODE…]`. GameShark codes (`01VVAAAA`) work as-is and are toggled with F6. They work through SameBoy's cheat engine, so they also apply to recompiled code. Game Genie codes patch ROM *reads*. They affect data, but not instructions that have already been recompiled into C. Built in (F6): **infinite energy**, which vetoes any write that lowers the energy counter at `C04E`, and a **frozen timer**, which puts the clock back whenever it ticks down. Both work in the recompiled build too, because recompiled code writes memory through the same path. A level select and lives counter are still to come. Addresses are in [docs/reverse-engineering.md](docs/reverse-engineering.md).
+Put a `cheats.txt` next to the exe with one cheat per line: `Name = CODE[, CODE…]`. GameShark codes (`01VVAAAA`) work as-is and are toggled with F6. They work through SameBoy's cheat engine, so they also apply to recompiled code. Game Genie codes patch ROM *reads*. They affect data, but not instructions that have already been recompiled into C. Built in, all found by reverse-engineering and verified in-game ([docs/reverse-engineering.md](docs/reverse-engineering.md)):
+
+| Cheat | Key | How |
+|---|---|---|
+| Infinite energy | F6 | vetoes writes that lower energy (`C04E`) |
+| Frozen timer | F6 | puts the ASCII clock (`C1D6`) back when it ticks down |
+| Invincibility | F6 | holds the post-hit immunity timer (`C18B`); Tommy blinks |
+| All collectibles | F6 | collected (`C174`) = stage quota (`C1B3`), so the exit advances you |
+| Infinite retries | F6 | keeps continues (`DA25`) at 5 |
+| Max tickets | F6 | keeps tickets (`DA0B`) at 50, the game's cap |
+| Moon jump / mid-air jump | Home | resets the jump-hold counter (`C12B`) while B is held / restarts the jump state on a B tap in the air |
+| Level select | PgUp/PgDn | sets the activity (`DA11`) on the briefing screen |
+
+Jump is **B**; A pulls levers. Passwords aren't encoded. The game compares against 8 plain-text strings, so here they are:
+
+| Password | Difficulty | Unlocks |
+|---|---|---|
+| `QPRCHJNY` / `WQBTYPFG` | 1 / 2 | chapter 1 done, 3 tickets |
+| `HCRGLWXS` / `ZPWXVYDG` | 1 / 2 | chapter 2, 6 tickets |
+| `ZKHMRTBS` / `YHGMSWCK` | 1 / 2 | chapter 3, 10 tickets |
+| `KFTYCBNW` / `RGJVBTYL` | 1 / 2 | everything; straight to the final stage's briefing |
 
 ## Glitch hunting
 
-The overlay and the level viewer come from reverse-engineering the game's collision system ([details](docs/reverse-engineering.md)). Levels are grids of 16×16 metatiles. Each metatile ID has a solidity type (`D500` table) and a special type (`D600` table). Rendering the factory tower's full collision map turned up these candidates, none tested in-game yet:
+The overlay and the level viewer come from reverse-engineering the game's collision system ([details](docs/reverse-engineering.md)). Levels are grids of 16×16 metatiles. Each metatile ID has a solidity type (`D500` table) and a special type (`D600` table). The game also **never pushes the player out of solid tiles**, so anything that gets Tommy inside a wall keeps him there.
 
-Tested so far: dropping through the one-way starting floor doesn't work with normal input (down+jump just jumps). A warp test showed the game **never pushes the player out of solid walls**: put Tommy inside a pillar and he stays there. So anything that ever moves him into a wall leaves him stuck, or lets him walk inside it.
+Two **confirmed, reproducible glitches** in the Reptar-bot factory tower (found by warping to candidate spots and running scripted and random input; step-by-step reproduction in [docs/glitches.md](docs/glitches.md)):
 
-1. **Pillar slot (rows 69–75)**: both solid pillars, at columns 6–7 and 16–17, are missing collision on row 72. That leaves a one-metatile (16 px) gap leading into a sealed dark room between them. Standing Tommy is taller than the gap, but anything that shrinks his hitbox, such as crawling or a damage animation, may fit through.
-2. **Every floor is a one-way platform**, including the bottom floor you start on. Below the last row (210), the row-pointer table keeps going into whatever ROM data follows the map, so dropping through the starting floor would read garbage collision.
-3. **Above the top**: the tower is open above row 0. A probe above it wraps to row-pointer entry 0, which points at the 42 bytes just before the map.
-4. **Slope-to-corner seams**: each slope ends in a single solid cell right next to a one-way platform (rows 17–19, 29–33, 49–54, 121–124, 133–143, 181–185). These are the usual spots for zips and corner clips.
+1. **Wall climb into the void (softlock).** At the top of the tower, by the one-way ledge on row 17 (column 9; mirrored at column 32), Tommy can jump up *into* the stepped solid outer wall. There's no ceiling bump, and the game never pushes him back out, so each further jump carries him about two rows higher inside the wall. He ends above the drawn level, in empty space, where he can't move until the timer runs out. You can reach it by playing normally (random input found it on its own about 40 times).
+2. **Lift clip-through.** Riding the lift beam at columns 20–21 *down* over the machine block (rows 37–38, and the copy at rows 189–190) carries Tommy straight through the solid block and the spike row with no damage, onto the floor below. It doesn't work going up.
 
+Ruled out:
+- The pillar gap on row 72 can't be reached.
+- The slope-to-corner seams held up through about 2,300 test runs.
+- The single-cell ledges cut into the outer walls always block him.
+- The yellow columns are lift beams, not ladders.
+- Dropping through the one-way starting floor doesn't work.
 ## How it works
 
 ```
@@ -179,7 +205,7 @@ third_party/SameBoy     git submodule, v1.0.5
 
 * **Done:** tile and map viewer, level collision map, collision overlay, sprite boxes, layer toggles, save states, rewind, fast-forward, screenshots, GameShark cheats.
 * **Also done:** warp (click the level map), infinite energy, timer freeze, Setup.exe GUI.
-* **Next:** test the remaining glitch candidates in-game with the warp; lives and level select cheats; a per-object hitbox overlay from the object table; a RAM watch for position and speed; shipping the discovered code addresses so setup can skip tracing.
+* **Next:** the same glitch hunt in the other stages (jungle, temple, cave, warehouse, tower, plane); a walking-speed cheat (the speed is written into the code at `00:2302/2357/26EC/2725`, so it needs the recompiler to change those bytes); a per-object hitbox overlay from the object table; a RAM watch for position and speed.
 * **Widescreen:** the game redraws a 160 px-wide tile buffer each frame (`C280`), so widescreen means widening that buffer and the camera, not just showing more of VRAM. It's possible, but it needs the camera code patched.
 * **Quality of life:** remappable controls, an in-game options menu, Linux and macOS builds.
 ## Credits and legal

@@ -150,6 +150,7 @@ static void apply_input(void)
         mask |= fuzz_mask;
     }
     for (int i = 0; i < 8; i++) GB_set_key_state(R, (GB_key_t)i, (mask >> i) & 1);
+    tools_set_buttons(mask);
 }
 
 /* ---------- core callbacks ---------- */
@@ -326,7 +327,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--poke")) parse_poke(NEXT());
         else if (!strcmp(a, "--cheats")) opt_cheats = true;
         else if (!strcmp(a, "--data")) opt_data = NEXT();
-        else if (!strcmp(a, "--cheat")) { const char *s = NEXT(); if (strstr(s, "energy")) cheats.energy = true; if (strstr(s, "timer")) cheats.timer = true; }
+        else if (!strcmp(a, "--cheat")) { const char *s = NEXT(); if (strstr(s, "energy")) cheats.energy = true; if (strstr(s, "timer")) cheats.timer = true; if (strstr(s, "retries")) cheats.retries = true; if (strstr(s, "tickets")) cheats.tickets = true; if (strstr(s, "invincible")) cheats.invincible = true; if (strstr(s, "items")) cheats.items = true; if (strstr(s, "moonjump")) cheats.moonjump = true; if (strstr(s, "airjump")) cheats.airjump = true; }
         else if (!strcmp(a, "--warp")) { unsigned col, row; if (sscanf(NEXT(), "%u,%u", &col, &row) == 2) { opt_warp_col = col; opt_warp_row = row; } }
         else if (!strcmp(a, "--warp-at")) opt_warp_at = atol(NEXT());
         else if (!strcmp(a, "--watch") && n_watch < 16) { unsigned lo, hi; const char *s = NEXT();
@@ -490,11 +491,20 @@ int main(int argc, char **argv)
                 else if (k == SDLK_F6) {
                     bool on = !GB_cheats_enabled(R);
                     GB_set_cheats_enabled(R, on);
-                    cheats.energy = cheats.timer = on;
+                    cheats.energy = cheats.timer = cheats.retries = cheats.tickets = cheats.invincible = cheats.items = on;
                     tools_cheats_update();
-                    snprintf(note, sizeof note, "cheats %s (infinite energy, frozen timer%s)", on ? "ON" : "off",
+                    snprintf(note, sizeof note, "cheats %s (energy, timer, retries, tickets, invincible, items%s)", on ? "ON" : "off",
                              GB_get_cheats(R, &(size_t){0}) ? ", cheats.txt" : "");
                     note_until = SDL_GetTicks() + 1500;
+                }
+                else if (k == SDLK_HOME) {
+                    cheats.moonjump = cheats.airjump = !cheats.moonjump;
+                    snprintf(note, sizeof note, "moon jump + mid-air jump %s (hold / tap B)", cheats.moonjump ? "ON" : "off");
+                    note_until = SDL_GetTicks() + 2000;
+                }
+                else if (k == SDLK_PAGEUP || k == SDLK_PAGEDOWN) {
+                    snprintf(note, sizeof note, "%s", tools_level_select_step(k == SDLK_PAGEUP ? 1 : -1));
+                    note_until = SDL_GetTicks() + 2500;
                 }
                 else if (k == SDLK_F12) {
                     char dir[1100], path[1200];

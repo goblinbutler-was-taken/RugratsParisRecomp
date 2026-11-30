@@ -141,7 +141,9 @@ static const char *help_text =
     "F1  this help              F2  tiles / maps / level viewer\n"
     "F3  sprite boxes           F4  info panel\n"
     "F5  save state             F7  load state      1-9 state slot\n"
-    "F6  cheats on/off: infinite energy, frozen timer, cheats.txt codes\n"
+    "F6  cheats on/off: energy, timer, retries, tickets, invincible, items + cheats.txt\n"
+    "Home moon jump + mid-air jump (hold / tap B)\n"
+    "PgUp/PgDn on a stage briefing screen: level select\n"
     "F8  collision overlay      F9  hide sprites    F10 hide background\n"
     "F11 fullscreen             F12 screenshot\n"
     "F2 viewer: click the level map to warp there\n"
@@ -386,9 +388,55 @@ static void warp_camera(const level_info_t *li, int col, int row)
     GB_write_memory(R, 0xFFA1, py & 0xFF); GB_write_memory(R, 0xFFA2, py >> 8);
 }
 
+/* Progress variables live in WRAM bank 1 (D000-DFFF of bank 1 = ram[0x1000 + ...]),
+   found by the levels agent; see docs/reverse-engineering.md. */
+#define BANK1(addr) R->ram[0x1000 + ((addr) - 0xD000)]
+
+static unsigned cheat_buttons, cheat_buttons_prev;
+void tools_set_buttons(unsigned mask) { cheat_buttons_prev = cheat_buttons; cheat_buttons = mask; }
+
+static void progress_cheats_frame(void)
+{
+    if (cheats.retries && BANK1(0xDA25) < 5) BANK1(0xDA25) = 5;      /* continues ("Retries") */
+    if (cheats.tickets && BANK1(0xDA0B) < 50) BANK1(0xDA0B) = 50;    /* tickets, the game's own cap */
+
+    /* the rest only in the side-scrolling stages (physics agent's findings) */
+    level_info_t li;
+    if (!level_info(&li)) return;
+    if (cheats.invincible && R->ram[0x18B] < 2) R->ram[0x18B] = 2;   /* post-hit immunity timer: no hits */
+    if (cheats.items && R->ram[0x174] < R->ram[0x1B3]) R->ram[0x174] = R->ram[0x1B3];  /* collected = quota */
+
+    uint16_t state = R->ram[0x794] | R->ram[0x795] << 8;              /* player state routine */
+    bool b = cheat_buttons & 0x20, b_new = b && !(cheat_buttons_prev & 0x20);
+    if (cheats.moonjump && b && state == 0x25B0) R->ram[0x12B] = 0;   /* keep the jump rising while B is held */
+    if (cheats.airjump && b_new && (state == 0x25B0 || state == 0x2732)) {
+        R->ram[0x794] = 0xB0; R->ram[0x795] = 0x25; R->ram[0x796] = 0x01; R->ram[0x12B] = 0;  /* jump again mid-air */
+    }
+}
+
+static const char *const activity_names[16] = {
+    "final stage (brick city)", "whack-a-mole", "shooting gallery", "Big Ben plane stage",
+    "minigame (04)", "Reptar factory", "fishing pond", "Reptar strength test",
+    "temple stage", "fish catch", "jungle stage", "basketball",
+    "tower / rope stage", "cave stage", "warehouse stage", "final stage (brick city)",
+};
+
+/* Level select: on the stage briefing screen (DA2C == 1D) the game starts activity DA11
+   when START is pressed; change it there. Returns a note for the screen, or NULL. */
+const char *tools_level_select_step(int dir)
+{
+    static char note[96];
+    if (BANK1(0xDA2C) != 0x1D) return "level select works on a stage's briefing screen";
+    uint8_t id = (BANK1(0xDA11) + dir) & 0x0F;
+    BANK1(0xDA11) = id;
+    snprintf(note, sizeof note, "level select: %X %s (press START)", id, activity_names[id]);
+    return note;
+}
+
 void tools_frame(void)
 {
     timer_cheat_frame();
+    progress_cheats_frame();
     if (!warp_active) return;
     level_info_t li;
     if (!level_info(&li)) { warp_active = 0; return; }
