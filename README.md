@@ -74,6 +74,7 @@ The first build takes a minute or two, mostly downloading the tools. The code ad
 | hold R | rewind (up to 60 s) |
 | F6 | cheats on/off: infinite energy, frozen timer, invincibility, all collectibles, infinite retries, max tickets, plus your `cheats.txt` codes |
 | Home | moon jump (hold B) + mid-air jump (tap B) on/off |
+| End | walking speed: 3 (normal) → 4 → 5 → 6 → 1 → 2 px per step; Shift+End steps back |
 | PgUp / PgDn | level select, on any stage's briefing screen (then START) |
 | F12 | screenshot (saved in `screenshots\`) |
 | Tab | fast-forward |
@@ -95,7 +96,16 @@ Put a `cheats.txt` next to the exe with one cheat per line: `Name = CODE[, CODE�
 | Infinite retries | F6 | keeps continues (`DA25`) at 5 |
 | Max tickets | F6 | keeps tickets (`DA0B`) at 50, the game's cap |
 | Moon jump / mid-air jump | Home | resets the jump-hold counter (`C12B`) while B is held / restarts the jump state on a B tap in the air |
+| Walking speed | End | 1–6 px per step instead of 3, on the ground and in the air. The speed is an operand in the game's code (`00:2302`, `2357`, `26EC`, `2725`), so the recompiler emits a variable there; see below |
 | Level select | PgUp/PgDn | sets the activity (`DA11`) on the briefing screen |
+
+**Walking speed.** Tommy moves 3 px per step, and a stage steps every third frame, so normal walking is 60 px a second. End cycles 3 → 4 → 5 → 6 → 1 → 2; the F4 panel shows the current value. 1 and 2 are for lining up pixel-exact positions, 4–6 for getting around. Nothing in RAM holds this speed, and changing ROM bytes can't reach code that is already C. So for these four operands only, `tools/recomp.py` emits a read of a runtime variable in place of the constant, and the interpreter gets the same value through a read hook. Both builds behave the same with the cheat on, and with it off the build is still frame-identical to the interpreter. What was checked, and why the range stops at 6:
+
+* Walls: the game tests one point at the new position, so a step of up to 16 px can't skip a 16 px tile. Tested at 1–12 px from a range of starting offsets: Tommy never enters a wall. He stops up to (speed − 1) px short of it, because a blocked step doesn't move him at all.
+* Slopes: up and down at 1–12 px he stays on the surface, pixel for pixel, and never drops into the falling state.
+* Camera: it scrolls at most 8 px per step. At 6 Tommy still runs in the trailing half of the screen; at 8 he is in the middle with the camera flat out, and beyond that he leaves the screen, where the game freezes everything. That's the reason for the cap.
+* Slow speeds and conveyors: a jump keeps the conveyor's ±2 px momentum, and the game's 8-bit arithmetic there wraps X by 256 px when the walking speed is below 3 (at 1 or 2, a jump against the belt teleported Tommy off the map). While he carries that momentum, speeds 1 and 2 therefore act as 3 in the air.
+* Jumps cover more or less ground with the speed, so some gaps become crossable and others stop being so. A conveyor moves Tommy 2 px per step, so at 1 or 2 he can't walk against one.
 
 Jump is **B**; A pulls levers. Passwords aren't encoded. The game compares against 8 plain-text strings, so here they are:
 
@@ -139,7 +149,7 @@ Ruled out:
 
 **1. Code discovery ("tracing").** A Game Boy ROM mixes code and data (graphics, music, maps) with nothing marking which is which. Much of this game's code is only reachable through jump tables and computed jumps (`jp hl`), whose targets exist only at run time. Static disassembly from the entry points finds about 300 blocks; tracing adds about 6,000. The trace results ship as `data/code-seeds.txt` (13 runs: idle plus 12 random-input runs of 40,000 frames), so installs don't repeat them. The build first runs the game in an interpreter-only build (`RugratsParis_trace.exe`), headless at several times real-time speed. That includes an idle run through the attract mode and credits, plus several runs of random input that reach the menus, minigames and stages. Each run records every ROM address the CPU executed, together with the active MBC5 bank, and marks the ones it reached by a jump. Those become the seeds. `recomp.py` then follows control flow statically from the seeds and the interrupt and `RST` vectors to find more code. It also tracks simple `ld a,N / ld ($2000),a` bank switches to resolve far calls.
 
-**2. Recompiler.** Each *block* is a run of instructions at a given (bank, address), and becomes a C function. A block ends at an unconditional jump, call, return or another block's entry. Because ROM never changes, a block is a correct translation of its bytes however it was found; discovery only decides how much is covered. Each instruction is emitted as calls to small inline helpers. These mirror SameBoy's `sm83_cpu.c` M-cycle by M-cycle: opcode fetch, operand fetch, the read/write timing including SameBoy's write-conflict handling, and the internal cycles. Self-loops become `goto`s, and flags are computed exactly as SameBoy computes them. `EI` is compiled with its one-instruction delay. After each instruction the code checks for a pending interrupt. Code running from a switchable bank checks after a write whether the bank changed under it.
+**2. Recompiler.** Each *block* is a run of instructions at a given (bank, address), and becomes a C function. A block ends at an unconditional jump, call, return or another block's entry. Because ROM never changes, a block is a correct translation of its bytes however it was found; discovery only decides how much is covered. The one exception is a short list of *live immediates* (`LIVE_IMM` in `recomp.py`, currently the four walking-speed operands): there the C code reads a runtime variable whose default is the ROM byte, so a cheat can change it while the game runs. Each instruction is emitted as calls to small inline helpers. These mirror SameBoy's `sm83_cpu.c` M-cycle by M-cycle: opcode fetch, operand fetch, the read/write timing including SameBoy's write-conflict handling, and the internal cycles. Self-loops become `goto`s, and flags are computed exactly as SameBoy computes them. `EI` is compiled with its one-instruction delay. After each instruction the code checks for a pending interrupt. Code running from a switchable bank checks after a write whether the bank changed under it.
 
 **3. Runtime.** A dispatcher looks up the function for `(current bank, PC)` in a direct table and runs it. Interrupt entry, `HALT`, `STOP`, the boot ROM, code in RAM and unknown addresses go to SameBoy's own interpreter, one instruction at a time. Control returns to recompiled code as soon as it reaches a known block. SameBoy also paces the game to real time. The frontend is SDL2: a window with integer scaling and colour correction, audio, keyboard and controller.
 
@@ -164,6 +174,8 @@ RugratsParis.exe [rom.gbc] [options]
   --overlay LIST       collision,sprites overlays, also drawn into screenshots
   --load-state FILE    load a save state at start;  --save-state FILE  save one at exit
   --poke F:ADDR=HEX    write bytes to RAM at frame F (repeatable)
+  --cheat LIST         built-in cheats, comma-separated: energy,timer,retries,tickets,invincible,
+                       items,moonjump,airjump,speed=N (walking speed 1-6, normal 3), e.g. --cheat speed=5,energy
   --dump-ram PREFIX    dump WRAM+HRAM every --dump-every N frames (for tools/ramsearch.py)
   --read-trace FILE    interpreter mode: log which code reads which ROM/RAM ranges
 ```
@@ -181,7 +193,7 @@ tools/disasm.py         small SM83 disassembler (reverse engineering)
 tools/ramsearch.py      RAM search over --dump-ram dumps
 tools/levelmap.py       renders a level's full collision map from a RAM dump
 tools/wallgaps.py       scans a level for gaps in its outer walls
-runtime/tools.c         overlays, viewer window, collision decoding
+runtime/tools.c         overlays, viewer window, collision decoding, built-in cheats
 runtime/text.c          overlay text (GDI)
 tools/setup-tools.ps1   fetches llvm-mingw, SDL2 and Ninja (pinned SHA-256)
 runtime/rc_runtime.h    helpers the generated code calls (cycle-exact bus access, ALU)
@@ -204,8 +216,8 @@ third_party/SameBoy     git submodule, v1.0.5
 ## Roadmap
 
 * **Done:** tile and map viewer, level collision map, collision overlay, sprite boxes, layer toggles, save states, rewind, fast-forward, screenshots, GameShark cheats.
-* **Also done:** warp (click the level map), infinite energy, timer freeze, Setup.exe GUI.
-* **Next:** the same glitch hunt in the other stages (jungle, temple, cave, warehouse, tower, plane); a walking-speed cheat (the speed is written into the code at `00:2302/2357/26EC/2725`, so it needs the recompiler to change those bytes); a per-object hitbox overlay from the object table; a RAM watch for position and speed.
+* **Also done:** warp (click the level map), infinite energy, timer freeze, Setup.exe GUI, walking-speed cheat (the recompiler's first live immediates).
+* **Next:** the same glitch hunt in the other stages (jungle, temple, cave, warehouse, tower, plane); a per-object hitbox overlay from the object table; a RAM watch for position and speed.
 * **Widescreen:** the game redraws a 160 px-wide tile buffer each frame (`C280`), so widescreen means widening that buffer and the camera, not just showing more of VRAM. It's possible, but it needs the camera code patched.
 * **Quality of life:** remappable controls, an in-game options menu, Linux and macOS builds.
 ## Credits and legal

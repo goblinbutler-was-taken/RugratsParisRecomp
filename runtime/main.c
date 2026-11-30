@@ -37,6 +37,7 @@ static const char *opt_load_state, *opt_save_state, *opt_dump_ram;
 static long opt_dump_every = 1;
 static const char *opt_read_trace;
 static bool opt_cheats;
+static int opt_walk_speed = -1; /* --cheat speed=N; -1 = not given */
 static const char *opt_data;
 static long opt_warp_col = -1, opt_warp_row = -1, opt_warp_at = 10;
 /* --watch LO-HI (repeatable, interpreter mode): log writes to RAM ranges with the writing PC */
@@ -77,6 +78,7 @@ typedef struct { uint32_t key; uint32_t count; uint16_t lo, hi; uint8_t rbank; u
 static rt_ent rt_tab[65536];
 static uint8_t read_cb(GB_gameboy_t *gb, uint16_t addr, uint8_t data)
 {
+    data = tools_read_filter(gb, addr, data);   /* the walking-speed cheat shares this callback */
     if ((long)frame_count < opt_rt_from) return data;
     uint16_t pc = gb->pc;
     if ((uint16_t)(addr - pc + 4) <= 8) return data;      /* opcode/operand fetches */
@@ -297,6 +299,8 @@ static void usage(void)
         "  --overlay LIST       collision,sprites overlays (also in screenshots)\n"
         "  --load-state FILE / --save-state FILE   load at start / save at exit\n"
         "  --dump-ram PREFIX    dump WRAM+HRAM every --dump-every N frames\n"
+        "  --cheat LIST         built-in cheats, comma-separated: energy,timer,retries,tickets,\n"
+        "                       invincible,items,moonjump,airjump,speed=N (walking speed 1-6, normal 3)\n"
         "  --read-trace FILE    (interpreter) log which code reads which RAM/ROM ranges\n");
     exit(1);
 }
@@ -327,7 +331,8 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--poke")) parse_poke(NEXT());
         else if (!strcmp(a, "--cheats")) opt_cheats = true;
         else if (!strcmp(a, "--data")) opt_data = NEXT();
-        else if (!strcmp(a, "--cheat")) { const char *s = NEXT(); if (strstr(s, "energy")) cheats.energy = true; if (strstr(s, "timer")) cheats.timer = true; if (strstr(s, "retries")) cheats.retries = true; if (strstr(s, "tickets")) cheats.tickets = true; if (strstr(s, "invincible")) cheats.invincible = true; if (strstr(s, "items")) cheats.items = true; if (strstr(s, "moonjump")) cheats.moonjump = true; if (strstr(s, "airjump")) cheats.airjump = true; }
+        else if (!strcmp(a, "--cheat")) { const char *s = NEXT(); if (strstr(s, "energy")) cheats.energy = true; if (strstr(s, "timer")) cheats.timer = true; if (strstr(s, "retries")) cheats.retries = true; if (strstr(s, "tickets")) cheats.tickets = true; if (strstr(s, "invincible")) cheats.invincible = true; if (strstr(s, "items")) cheats.items = true; if (strstr(s, "moonjump")) cheats.moonjump = true; if (strstr(s, "airjump")) cheats.airjump = true;
+            const char *sp = strstr(s, "speed="); if (sp) opt_walk_speed = atoi(sp + 6); }
         else if (!strcmp(a, "--warp")) { unsigned col, row; if (sscanf(NEXT(), "%u,%u", &col, &row) == 2) { opt_warp_col = col; opt_warp_row = row; } }
         else if (!strcmp(a, "--warp-at")) opt_warp_at = atol(NEXT());
         else if (!strcmp(a, "--watch") && n_watch < 16) { unsigned lo, hi; const char *s = NEXT();
@@ -389,7 +394,16 @@ int main(int argc, char **argv)
     if (opt_load_state && GB_load_state(R, opt_load_state)) fatal("Cannot load the save state.");
     /* F6 toggles the GameShark codes loaded from cheats.txt */
     GB_set_cheats_enabled(R, opt_cheats);
+    if (opt_read_trace) tools_own_read_cb = true;    /* read_cb chains to the walking-speed filter */
     tools_cheats_update();
+    if (opt_walk_speed >= 0) {
+        if (!tools_walk_speed_available()) fprintf(stderr, "walking speed: not available for this ROM\n");
+        else if (opt_walk_speed < WALK_SPEED_MIN)   /* 0 or not a number */
+            fprintf(stderr, "walking speed: speed=N takes %d-%d, keeping the normal %d\n", WALK_SPEED_MIN, WALK_SPEED_MAX, RC_WALK_DEFAULT);
+        else if (tools_set_walk_speed(opt_walk_speed) != opt_walk_speed)
+            fprintf(stderr, "walking speed: %d is outside %d-%d, using %d\n", opt_walk_speed, WALK_SPEED_MIN, WALK_SPEED_MAX,
+                    tools_walk_speed());
+    }
     if (opt_input) load_script(opt_input);
     if (opt_read_trace) { rc_interp_only = true; GB_set_read_memory_callback(R, read_cb); }
     if (n_watch) { rc_interp_only = true; if (!watch_log) watch_log = stdout; GB_set_write_memory_callback(R, write_cb); }
@@ -500,6 +514,18 @@ int main(int argc, char **argv)
                 else if (k == SDLK_HOME) {
                     cheats.moonjump = cheats.airjump = !cheats.moonjump;
                     snprintf(note, sizeof note, "moon jump + mid-air jump %s (hold / tap B)", cheats.moonjump ? "ON" : "off");
+                    note_until = SDL_GetTicks() + 2000;
+                }
+                else if (k == SDLK_END) {
+                    /* cycle 3 (normal), 4 ... MAX, MIN ... 2; Shift+End goes the other way */
+                    int n = WALK_SPEED_MAX - WALK_SPEED_MIN + 1, back = (e.key.keysym.mod & KMOD_SHIFT) != 0;
+                    int sp = WALK_SPEED_MIN + (tools_walk_speed() - WALK_SPEED_MIN + (back ? n - 1 : 1)) % n;
+                    if (!tools_walk_speed_available()) snprintf(note, sizeof note, "walking speed: not available for this ROM");
+                    else {
+                        sp = tools_set_walk_speed(sp);
+                        snprintf(note, sizeof note, "walking speed %d px per step%s", sp,
+                                 sp == RC_WALK_DEFAULT ? " (normal)" : sp < RC_WALK_DEFAULT ? " (slow; normal is 3)" : " (fast; normal is 3)");
+                    }
                     note_until = SDL_GetTicks() + 2000;
                 }
                 else if (k == SDLK_PAGEUP || k == SDLK_PAGEDOWN) {

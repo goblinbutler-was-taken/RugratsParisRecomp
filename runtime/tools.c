@@ -143,6 +143,7 @@ static const char *help_text =
     "F5  save state             F7  load state      1-9 state slot\n"
     "F6  cheats on/off: energy, timer, retries, tickets, invincible, items + cheats.txt\n"
     "Home moon jump + mid-air jump (hold / tap B)\n"
+    "End  walking speed: 3 (normal), 4, 5, 6, 1, 2 px per step   Shift+End: back one\n"
     "PgUp/PgDn on a stage briefing screen: level select\n"
     "F8  collision overlay      F9  hide sprites    F10 hide background\n"
     "F11 fullscreen             F12 screenshot\n"
@@ -168,8 +169,9 @@ void tools_draw_text_overlays(SDL_Renderer *ren, SDL_Rect game, double fps)
         level_info_t li;
         bool ok = level_info(&li);
         uint64_t tot = rc_stats.blocks_run + rc_stats.interp_steps;
-        int n = snprintf(buf, sizeof buf, "%.0f fps   %.1f%% recompiled dispatch   misses %llu\n",
-                         fps, tot ? 100.0 * rc_stats.blocks_run / tot : 0.0, (unsigned long long)rc_stats.misses);
+        int n = snprintf(buf, sizeof buf, "%.0f fps   %.1f%% recompiled dispatch   misses %llu   walk %d px\n",
+                         fps, tot ? 100.0 * rc_stats.blocks_run / tot : 0.0, (unsigned long long)rc_stats.misses,
+                         tools_walk_speed());
         if (ok) {
             n += snprintf(buf + n, sizeof buf - n,
                           "level map bank %02X  %ux%u metatiles\ncamera metatile (%u,%u) fine %u,%u\n"
@@ -331,10 +333,67 @@ static bool cheat_write_cb(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
     return true;
 }
 
+/* Walking speed. Tommy's speed is not in RAM: it is the operand of four instructions in
+   bank 0 (docs/reverse-engineering.md). Recompiled code reads rc_walk_speed in their
+   place (tools/recomp.py, LIVE_IMM). The interpreter runs the same instructions from
+   ROM - always in the interpreter edition and with --interp, and in the recompiled
+   build whenever an interrupt returns into the middle of a block - so its operand
+   fetches are answered here. Both paths then see the same byte at the same cycle.
+     addr    instruction     meaning              value
+     2302    add a,$03       ground, right        +speed
+     2357    add a,$FD       ground, left         -speed (the high byte, adc a,$FF, is unchanged)
+     26EC    add a,$03       air, right           +speed, see RC_WALK_AIR in rc_runtime.h
+     2725    sub $03         air, left            +speed (it is a subtract), same  */
+enum { WALK_POS, WALK_NEG, WALK_AIR };
+static const struct { uint16_t addr; uint8_t opcode, value, kind; } walk_sites[] = {
+    {0x2302, 0xC6, 0x03, WALK_POS}, {0x2357, 0xC6, 0xFD, WALK_NEG}, {0x26EC, 0xC6, 0x03, WALK_AIR}, {0x2725, 0xD6, 0x03, WALK_AIR},
+};
+#define N_WALK_SITES (sizeof walk_sites / sizeof walk_sites[0])
+bool tools_own_read_cb;
+static bool walk_hooked;
+
+bool tools_walk_speed_available(void)
+{
+    if (!R->rom || R->rom_size < 0x4000) return false;
+    for (unsigned i = 0; i < N_WALK_SITES; i++)
+        if (R->rom[walk_sites[i].addr - 1] != walk_sites[i].opcode || R->rom[walk_sites[i].addr] != walk_sites[i].value)
+            return false;
+    return true;
+}
+
+uint8_t tools_read_filter(GB_gameboy_t *gb, uint16_t addr, uint8_t data)
+{
+    if (rc_walk_speed == RC_WALK_DEFAULT || addr < 0x2302 || addr > 0x2725) return data;
+    /* only the operand fetch of that instruction: SameBoy reads it with pc++, so pc is
+       already one past the operand. A data read of the same ROM byte is left alone.
+       (Recompiled blocks keep pc at the block's entry and never start at these +1.) */
+    if (gb->pc != (uint16_t)(addr + 1)) return data;
+    for (unsigned i = 0; i < N_WALK_SITES; i++)
+        if (walk_sites[i].addr == addr)
+            return walk_sites[i].kind == WALK_NEG ? RC_WALK_NEG : walk_sites[i].kind == WALK_AIR ? RC_WALK_AIR : RC_WALK_POS;
+    return data;
+}
+
+int tools_walk_speed(void) { return rc_walk_speed; }
+
+int tools_set_walk_speed(int px)
+{
+    if (px < WALK_SPEED_MIN) px = WALK_SPEED_MIN;
+    if (px > WALK_SPEED_MAX) px = WALK_SPEED_MAX;
+    if (!tools_walk_speed_available()) px = RC_WALK_DEFAULT;
+    rc_walk_speed = (uint8_t)px;
+    tools_cheats_update();
+    return px;
+}
+
 void tools_cheats_update(void)
 {
     bool any = cheats.energy;
     GB_set_write_memory_callback(R, any ? cheat_write_cb : NULL);
+    /* like the write callback, the read filter is only installed while it has work to do */
+    bool walk = rc_walk_speed != RC_WALK_DEFAULT;
+    if (walk != walk_hooked && !tools_own_read_cb) GB_set_read_memory_callback(R, walk ? tools_read_filter : NULL);
+    walk_hooked = walk;
 }
 
 /* Warp: walk the player's anchor (C780 X, C782 Y) toward a target a few pixels per

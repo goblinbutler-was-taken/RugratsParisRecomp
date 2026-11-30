@@ -7,6 +7,7 @@
 
 GB_gameboy_t rc_gb;
 int rc_force_interp;
+uint8_t rc_walk_speed = RC_WALK_DEFAULT;   /* live immediate, see rc_runtime.h */
 
 static rc_block_fn map_bank0[0x4000];
 static rc_block_fn map_banked[RC_ROM_BANKS][0x4000];

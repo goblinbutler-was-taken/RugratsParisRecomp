@@ -28,6 +28,22 @@ void rc_interp_step(void);
 /* dispatcher flag: run the next instruction in the interpreter */
 extern int rc_force_interp;
 
+/* Live immediates (tools/recomp.py, LIVE_IMM): operands a cheat can change while the
+   game runs. The generated code reads these instead of the ROM constant; with the
+   default value they are the ROM bytes, so an unmodified run matches the interpreter.
+   Tommy's walking speed in px per step: `add a,$03` at 00:2301 (ground, right),
+   `add a,$FD` at 00:2356 (ground, left), `add a,$03` at 00:26EB (air, right) and
+   `sub $03` at 00:2724 (air, left). */
+#define RC_WALK_DEFAULT 3
+extern uint8_t rc_walk_speed;
+#define RC_WALK_POS rc_walk_speed
+#define RC_WALK_NEG ((uint8_t)(0u - rc_walk_speed))
+/* In the air the game adds the conveyor momentum C045 (0, +2 or -2) to the operand with
+   8-bit maths that only works while the sum still points the way the player pushes;
+   the original 3 just satisfies that. Below 3 it would wrap X by 256 px, so a slow
+   speed falls back to 3 for as long as Tommy carries momentum. */
+#define RC_WALK_AIR ((uint8_t)(rc_walk_speed < RC_WALK_DEFAULT && rc_gb.ram[0x045] ? RC_WALK_DEFAULT : rc_walk_speed))
+
 #define FZ GB_ZERO_FLAG
 #define FN GB_SUBTRACT_FLAG
 #define FH GB_HALF_CARRY_FLAG

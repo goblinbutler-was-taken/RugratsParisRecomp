@@ -10,6 +10,11 @@ Because ROM is immutable, every block is a correct translation of its bytes no
 matter how it was discovered; discovery only decides coverage. Anything not
 recompiled runs in SameBoy's interpreter (and gets logged for the next build).
 
+The one exception to "ROM bytes become C constants" is LIVE_IMM below: a short
+list of operand bytes that a cheat can change while the game runs. For those the
+generated code reads a runtime variable whose default is the ROM value, so an
+unmodified run is still identical to the interpreter.
+
 usage: recomp.py ROM OUTDIR [coverage files...] [--report FILE]
 """
 import hashlib
@@ -34,6 +39,21 @@ OP_LEN = [
 ]
 
 MAX_BLOCK_INSNS = 400
+
+# Live immediates: operand bytes the runtime may change (cheats). Patching ROM bytes at
+# run time does nothing for code that is already C, so for these operands the generated
+# code uses a C expression instead of the constant. Each expression must evaluate to the
+# ROM value by default (runtime/rc_runtime.h). The interpreter gets the same values
+# through a read hook (runtime/tools.c, tools_read_filter); keep the two lists in step.
+#   (bank, operand address): (opcode, ROM value, C expression)
+LIVE_IMM = {
+    # Tommy's walking speed (docs/reverse-engineering.md, "Walking speed")
+    (0, 0x2302): (0xC6, 0x03, 'RC_WALK_POS'),   # add a,$03   ground, right
+    (0, 0x2357): (0xC6, 0xFD, 'RC_WALK_NEG'),   # add a,$FD   ground, left (low byte of -3)
+    (0, 0x26EC): (0xC6, 0x03, 'RC_WALK_AIR'),   # add a,$03   air, right
+    (0, 0x2725): (0xD6, 0x03, 'RC_WALK_AIR'),   # sub $03     air, left (a subtract, so +3)
+}
+ALU_IMM_OPS = (0xC6, 0xCE, 0xD6, 0xDE, 0xE6, 0xEE, 0xF6, 0xFE)
 
 
 class Rom:
@@ -105,6 +125,13 @@ class Recompiler:
         self.seeds = set()
         self.blocks = {}          # key -> list of Insn
         self.speculative = set()
+        self.live_emitted = set() # LIVE_IMM keys that ended up in generated code
+        # a live immediate only applies when the ROM really has that instruction there
+        # (another revision of the game would have other code at these addresses)
+        self.live = {}
+        for (bank, addr), (opc, val, expr) in LIVE_IMM.items():
+            if opc in ALU_IMM_OPS and rom.byte(bank, addr - 1) == opc and rom.byte(bank, addr) == val:
+                self.live[key(bank, addr)] = expr
 
     # ---------------- discovery ----------------
     def target_key(self, cur_bank, cur_addr, target, known_bank=None):
@@ -271,9 +298,15 @@ class Recompiler:
                     'if (R->ime) { if (unlikely(IRQ_PENDING())) { R->pc = 0x%04X; return; } }' % nxt,
                     'R->ime = true;'], False, False
 
+        # operand as a C expression: the ROM byte, or a runtime variable for a live immediate
+        imm8 = '0x%02X' % b1
+        if op in ALU_IMM_OPS and key(bank, a + 1) in self.live:
+            imm8 = self.live[key(bank, a + 1)]
+            self.live_emitted.add(key(bank, a + 1))
+
         L.append('FETCH(0x%04X, 0x%02X);' % (a, op))
         if ins.len >= 2 and not ins.cb:
-            L.append('IMM(0x%04X, 0x%02X);' % (a + 1, b1))
+            L.append('IMM(0x%04X, %s);' % (a + 1, imm8))
         if ins.len >= 3:
             L.append('IMM(0x%04X, 0x%02X);' % (a + 2, ins.b2))
 
@@ -391,8 +424,8 @@ class Recompiler:
         elif op & 0xCF == 0xC5:
             r = R16_PUSH[(op >> 4) & 3]
             L.append('TICK(R->sp); R->sp--; WR(R->sp, R->%s >> 8); R->sp--; WR(R->sp, R->%s & 0xFF);' % (r, r))
-        elif op in (0xC6, 0xCE, 0xD6, 0xDE, 0xE6, 0xEE, 0xF6, 0xFE):
-            L.append('%s(0x%02X);' % (ALU[(op >> 3) & 7], b1))
+        elif op in ALU_IMM_OPS:
+            L.append('%s(%s);' % (ALU[(op >> 3) & 7], imm8))
         elif op == 0xCB:
             cb = b1
             L.append('IMM(0x%04X, 0x%02X);' % (a + 1, cb))
@@ -514,9 +547,11 @@ def main():
     msg = ('ROM %s\nblocks: %d (%d from coverage seeds, %d found statically)\n'
            'instructions recompiled: %d (unique addresses %d)\n'
            'traced instruction addresses: %d, of which recompiled: %d (%.2f%%)\n'
+           'live immediates (cheat-adjustable operands): %d of %d found in this ROM, %d recompiled\n'
            % (sha1, len(rc.blocks), len(entries), len(rc.blocks) - len(entries & set(rc.blocks)),
               total_insns, len(covered), len(executed), traced_covered,
-              100.0 * traced_covered / max(1, len(executed))))
+              100.0 * traced_covered / max(1, len(executed)),
+              len(rc.live), len(LIVE_IMM), len(rc.live_emitted)))
     sys.stdout.write(msg)
     if report:
         with open(report, 'w') as f:

@@ -86,7 +86,33 @@ The game never pushes the player out of solid tiles. Placed inside a pillar, Tom
 | `C794/C795` | address of the player's state routine (`25B0` jump, `2732` falling, `215E` standing); `C796` = step |
 | `C174` / `C1B3` | collectibles picked up / the stage's quota (from `00:1A67` by stage `C1B4` and difficulty); the HUD shows `C1B3 − C174`. At the exit, quota met = next stage (result `CF8C=2`), not met = back to the map |
 
-Walking speed is a constant in the code: ±3 px per tick at `00:2302`/`00:2357` (ground) and `00:26EC`/`00:2725` (air).
+## Walking speed
+
+Walking speed isn't in RAM. It is the operand of four instructions in bank 0, ±3 px per step. A stage runs its logic every third frame, so that is 1 px per frame.
+
+| Operand at | Instruction | Where | Notes |
+|---|---|---|---|
+| `00:2302` | `add a,$03` (`C6 03`) | ground, right | followed by `adc a,$00` on the high byte |
+| `00:2357` | `add a,$FD` (`C6 FD`) | ground, left | −3 as a byte; `adc a,$FF` on the high byte, then X is clamped to ≥ 4 |
+| `00:26EC` | `add a,$03` (`C6 03`) | air, right | A already holds `C045`; then `add a,(hl)` / `adc a,$00` |
+| `00:2725` | `sub $03` (`D6 03`) | air, left | `e = C045 − 3`, then `X.lo + e` / `adc a,$FF` |
+
+`C044` is the conveyor carry: `14:5242` sets it to `+2` or `$FE` (−2) while Tommy stands on a special-type `04`/`06` tile, and moves him by the same amount each step. `C045` is a copy taken when a jump starts (`00:24FD`) and again when the standing state resumes (`00:27DD`), so a jump keeps the belt's momentum.
+
+Before X is written, `00:2A07` tests **one point** at the new position (X + `$26` or X + `$1A`, chosen by the facing bit in `FFD3`; the ground code passes Y − 8). A cell whose `D600` type is `01` never blocks. Otherwise the step is refused on the ground only if the cell's `D500` type is `01`, and in the air for any non-zero `D500` type. A refused step doesn't move Tommy at all, so he can stop a few pixels short of a wall.
+
+**The cheat** (End key, `--cheat speed=N`, 1–6). The recompiler emits a runtime variable for these four operands instead of the constant (`LIVE_IMM` in `tools/recomp.py`, `rc_walk_speed` in the runtime). The interpreter executes the same instructions from ROM in the interpreter edition, with `--interp`, and in the recompiled build when an interrupt returns into the middle of a block, so SameBoy's read callback answers those four operand fetches with the same value (`tools_read_filter` in `runtime/tools.c`; it only acts when `pc` is one past the operand, so a data read of the byte isn't touched). Recompiled and interpreted runs stay frame-identical with the cheat on (speeds 1, 2, 4, 5, 6, random input, up to 20,000 frames), and with it off nothing is hooked.
+
+Findings from testing other speeds in the factory:
+
+* **Walls.** A point test at the destination can't skip a 16 px tile with a step of 16 px or less. Walking into the walls of the start chamber at 1–12 px from different offsets, X always stayed inside the same limits (22–121); the gap left to the wall is at most speed − 1 px.
+* **Slopes** (the 1:2 staircase of rows 17–18, left side). Up and down at 1–12 px Tommy stayed on the surface and the state never left `215E`. Going down, Y equalled the speed-1 path at every X; going up it was within 1 px of it, the 1 px being a quirk at the cell seams that speed 3 shows too. So the floor follower evidently works from the cell under him, not from his last height.
+* **Camera.** It moves at most 8 px per step. Player X − camera X while walking right settles at 13 (speed 3), 34 (6) and about 41 (7); at 8 it was still growing (47) when the floor ran out, and at 12 it reached 118 in under two seconds, which is the edge of the screen. Off-screen objects are frozen. Hence the cap of 6.
+* **Slow speeds in the air.** The air arithmetic is 8-bit with a fixed high-byte correction, and it is only right while `C045 ± speed` still has the sign of the direction pressed. With `C045 = +2`, pressing left at speed 1 or 2 gives `e ≥ 0`, no borrow, and the `adc a,$FF` then takes 256 px off X (observed: X 146 → 65426). The game's own 3 is the smallest value that works. The cheat therefore uses 3 at the two air operands while `C045 ≠ 0` and the chosen speed is below 3.
+* **Speed 0** would break the ground-left case the same way, so the minimum is 1.
+* **Random input**, 6,000 frames per run: 8 runs at each speed 1–6 from the start chamber, and 12 runs at each of 1, 3, 5 and 6 from the row-19 ledge. The only positions inside solid tiles were the two known glitches ([glitches.md](glitches.md)): the lift clip-through (seen at 3), and the stepped outer wall above the row-17 ledge, entered by a jump (5 and 6) and once sideways under the overhang while falling (6). The sideways entry wasn't reproduced at 3, but the test is a single point below his head, so nothing about it depends on the step size.
+
+**Doors.** The red pillars beside the start chamber (columns 10–11 and 30–31, rows 203–208, metatiles `ED`–`F0`) are doors, not walls. In a random-input run the `D500` entries of `ED` and `EE` went from `01` to `00`, and Tommy then walked through the left pillar. What opens them wasn't traced (presumably the levers). The collision overlay reads `D500` live, so it shows the change.
 
 ## Not found yet
 

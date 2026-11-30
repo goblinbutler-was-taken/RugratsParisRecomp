@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <SDL.h>
+#include "rc_runtime.h"
 
 typedef struct {
     bool collision;     /* F8: level collision overlay */
@@ -46,6 +47,24 @@ void tools_set_buttons(unsigned mask);   /* the frame's Game Boy buttons (bit 5 
 const char *tools_level_select_step(int dir);   /* PgUp/PgDn on the briefing screen */
 extern tools_cheats_t cheats;
 void tools_cheats_update(void);            /* call after changing `cheats` */
+
+/* Walking speed in px per step (the game's own is 3; a stage steps every third frame).
+   The speed is an operand in the game's code, not a RAM value: recompiled code reads
+   rc_walk_speed, and the interpreter gets it through the read filter below.
+   Range: walls and slopes hold up to at least 12 (docs/reverse-engineering.md), but the
+   camera scrolls at most 8 px per step. At 6 Tommy still has look-ahead; at 8 he has
+   none and above that he leaves the screen, where the game freezes objects. 0 would
+   corrupt X (the leftward add would borrow 256 px for nothing). */
+#define WALK_SPEED_MIN 1
+#define WALK_SPEED_MAX 6
+bool tools_walk_speed_available(void);     /* false if this ROM has other code at those addresses */
+int tools_set_walk_speed(int px);          /* clamps to MIN..MAX; returns the speed now in effect */
+int tools_walk_speed(void);
+/* SameBoy read callback that substitutes the walking-speed operands. tools.c installs it
+   while the speed is not 3; a caller with its own read callback sets tools_own_read_cb
+   and calls this from that callback instead. */
+uint8_t tools_read_filter(GB_gameboy_t *gb, uint16_t addr, uint8_t data);
+extern bool tools_own_read_cb;
 void tools_warp_to(int anchor_x, int anchor_y);
 void tools_warp_to_cell(unsigned col, unsigned row);
 void tools_frame(void);                    /* once per frame: advances a warp */
