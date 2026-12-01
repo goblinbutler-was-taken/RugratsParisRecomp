@@ -35,9 +35,15 @@ measured in frames to a fixed point further on, from the same saved state. Input
 | 8 | Cathedral | Hop off the gate B top (exit touched in mid-air) | 27 frames | Full run |
 | 9 | Warehouse | Full jump from the lantern-F tray straight onto bridge 2 | 24 frames | From a saved state |
 | 10 | Jungle | Tap-jump (not walk) off the col-134 ledge | 3 frames | From a saved state |
+| - | Warehouse | Lantern dupe at F (x2) to skip lantern E | est. 7-8 s | See "Warehouse lantern dupe" |
+| - | Warehouse | Level 3: drop from (65,46-49) to (73,40-43) instead of crossing the sumo floor | 414 frames when the sumo floor is in its off phase | Chained hop measurements |
+| - | Warehouse | Level 3: (59,18-20) straight to floor 65, skipping the (62,14-16) tray | 48 frames | From a saved state |
+| - | Warehouse | Level 3: (60,56-59) straight to (65,46-49), skipping the (63,52-54) tray | 6-15 frames | From a saved state |
 
-Per stage: cathedral 282 frames (4.70 s, one full run), factory ~402 frames (6.7 s, energy caveat below), jungle 3,
-temple 0, rope/tower 0 (a rope ride: no ledges, no jump), cave and warehouse: see their sections.
+Per stage: cathedral 282 frames (4.70 s, one full run), factory ~402 frames (6.7 s, energy caveat below), warehouse
+~90 frames plus the lantern-E skip (est. 7-8 s) plus 414 if the route meets the sumo floor's off phase, cave 234 if
+the L2 exit catches an earlier L3 car (+9 other), jungle 3, temple 0, rope/tower 0 (a rope ride: no ledges, no jump).
+Neutral drops themselves pay only in the cathedral (207) and the factory (27).
 
 **When a neutral drop pays.** He falls straight down (0 px/frame sideways) while a walk-off or jump keeps moving
 1 px/frame, so it only wins where the route goes straight down, turns back after the drop, or needs the mid-air jump to
@@ -95,6 +101,44 @@ starting with the three on row 89.
 - Ruled out: neutral drops at row 163 / platform 175 / platform 185 / the row-123 gap on the way back / (25,54) toward
   belt 57 (21 frames slower); skipping lever (145,36) by dropping off row 147 (a wall stops it); walking off row 59
   right's left edge (misses belt 61); B after a tube ride down.
+
+### Warehouse and cave (round 3)
+
+Neutral drops gain nothing in either stage: every drop on the routes goes forward or into a gap, where a walk-off or
+jump keeps its sideways speed.
+
+**Warehouse, lantern part.** From the lantern-F tray (82, cols 51-54), one full jump east (B+RIGHT, hold B, his centre
+at X 867-879, B on frames 27-42) passes over tray 85 and lands on bridge 2 at X=1005: 24 frames vs walking off to tray
+85 and jumping from there (needs the 6th count, see the dupe below).
+
+**Warehouse, level 3 (moving platforms).** Every platform moves 1 px per 3 frames and is frozen until Tommy comes
+within 256 px, so the waits depend on when you arrive and time saved earlier carries through. The sumo floor
+(65, cols 38-45) is the same: frozen while he is far away, then on ~384-400 frames, off ~384-400. Platforms (row, X of
+his centre): A 73 952-1048, B 72 808-952, C 69 840-1016, D 68 1016-1176, E 63 1000-1128, F 60 968-1064, G 70 504-648,
+H 73 376-616, I 71 216-376, J 66 312-392, K 63 344-472 (map: `work/agents/round3/cave-warehouse/routes/wh_level3_platforms.png`).
+Measured route, ladder top to the last ladder, about 3633 frames: (74,67-70) → A → B → C → D → floor 65 east → E → F →
+(60,56-59) → (63,52-54) → (65,46-49) → drop to (73,40-43) → H → I (the two longest waits, 642 and 465 frames) →
+(68,18-20) → J → K → (60,28-30) → (59,23-25) → (59,18-20) → floor 65 at the ladder.
+- **Drop from (65,46-49) to (73,40-43) instead of crossing the sumo floor: 414 frames** when the crossing would hit the
+  floor's off phase (on platform I at 1455 vs 1869); less with a luckier phase. After the crossing you still have to
+  come down to G/H anyway, because K is 22 px out of reach from (65,34-37).
+- **(59,18-20) straight to floor 65 (48 frames):** `0 LEFT+B`, `45 LEFT`, skipping the (62,14-16) tray.
+- **(60,56-59) straight to (65,46-49) (15 frames, maybe ~6 net):** skips the (63,52-54) tray.
+- The owner's "timed jump to a ledge on the left that skips 2 platform waits" was not found: every leftward jump from
+  the two "up-right, up-left, left, left" sequences (floor 65 east → E → F → (60,56-59), and K → ... → (62,14-16)) was
+  tested and an arc check rules out the rest. Untested: damage boosts off the floor-77 ninjas.
+- Ruled out: E to (60,56-59); K to the (62,14-16) tray (10 px short); B or C straight to (73,40-43) (25-32 px short);
+  G to (68,28-30) (works but J is 4 px out of reach: dead end); G to H instead of waiting (69 worse).
+- Caveat: these are separate hops chained from a warped start on floor 77, not one full replay, so the A/D/E waits
+  may differ by a few tens of frames in a real run.
+
+**Cave.** Lifts and pit platforms run on fixed cycles from stage start (L3 offers a car every ~675 frames, L4 every 435).
+- **L2 early exit:** jump LEFT+B off the car while it is still ~51 px below the (72, cols 6-8) ledge, land there, hop
+  up-left onto (71, cols 0-5): on row 71 at frame 402 vs 636 riding to the top (234 frames). Round 2's planned walk-off
+  exit fails (falls to row 78). Whether it catches an earlier L3 car is not measured.
+- (30, cols 29-31) west down to floor 33 after L3: full jump 6 frames faster than walking off; start floor into pit A:
+  tap B 3 frames (absorbed by the ghost-boost timing).
+- Not done: L1/L3/L4 early exits (`lift.py` is written), an L2 → L4 run for the car timing.
 
 ### Warehouse lantern dupe (how it works)
 
