@@ -125,6 +125,8 @@ Two **confirmed, reproducible glitches** in the Reptar-bot factory tower (found 
 1. **Wall climb into the void (softlock).** At the top of the tower, by the one-way ledge on row 17 (column 9; mirrored at column 32), Tommy can jump up *into* the stepped solid outer wall. There's no ceiling bump, and the game never pushes him back out, so each further jump carries him about two rows higher inside the wall. He ends above the drawn level, in empty space, where he can't move until the timer runs out. You can reach it by playing normally (random input found it on its own about 40 times).
 2. **Lift clip-through.** Riding the lift beam at columns 20–21 *down* over the machine block (rows 37–38, and the copy at rows 189–190) carries Tommy straight through the solid block and the spike row with no damage, onto the floor below. It doesn't work going up.
 
+The **Glitch Lab** ([tools/glitchlab](tools/glitchlab/README.md)) automates this: it fuzzes from a savestate in parallel hidden runners, flags clips, teleports, counter dupes and softlocks from RAM, and writes a review page of candidates with input files and savestates. Its acceptance test rediscovers both glitches above and the warehouse lantern dupe by fuzzing alone.
+
 Ruled out:
 - The pillar gap on row 72 can't be reached.
 - The slope-to-corner seams held up through about 2,300 test runs.
@@ -193,6 +195,7 @@ tools/disasm.py         small SM83 disassembler (reverse engineering)
 tools/ramsearch.py      RAM search over --dump-ram dumps
 tools/levelmap.py       renders a level's full collision map from a RAM dump
 tools/wallgaps.py       scans a level for gaps in its outer walls
+tools/glitchlab/        Glitch Lab: parallel fuzzing + anomaly detectors + review page (see its README)
 runtime/tools.c         overlays, viewer window, collision decoding, built-in cheats
 runtime/text.c          overlay text (GDI)
 tools/setup-tools.ps1   fetches llvm-mingw, SDL2 and Ninja (pinned SHA-256)
