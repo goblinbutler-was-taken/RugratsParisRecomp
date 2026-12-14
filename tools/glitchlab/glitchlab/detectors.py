@@ -70,12 +70,13 @@ def in_wall(samples, ctx, plan):
     live = _live(samples, ctx)
     if not live or m.body_in_wall(live[0]['x'], live[0]['y'], live[0]['d500']):
         return []
-    run, first, hits, min_y = 0, None, 0, None
-    for s in live:
+    run, first, hits, min_y, last_in = 0, None, 0, None, None
+    for i, s in enumerate(live):
         h = m.body_in_wall(s['x'], s['y'], s['d500'])
         if 'f' in h or 'm' in h:
             run += 1
             hits += 1
+            last_in = i
             min_y = s['y'] if min_y is None else min(min_y, s['y'])
             if run == 2 and first is None:
                 first = (s, h)
@@ -85,10 +86,23 @@ def in_wall(samples, ctx, plan):
         return []
     s, h = first
     climbed = (s['y'] - min_y) // 16 if min_y is not None else 0
-    e = _ev('in_wall', s, ctx, 'points %s, %d samples in a wall, min y %d (%d rows above entry)'
-            % (h, hits, min_y, climbed))
-    e['w'] += min(10, hits // 20) + min(60, 3 * climbed)    # deeper/longer clips rank higher
+    # Did he come out on the far side (2+ rows from where he went in), and stand again afterwards?
+    after = live[last_in + 1:]
+    passed = ''
+    bonus = 0
+    if after:
+        rows = (after[-1]['y'] - s['y']) // 16
+        if abs(rows) >= 2:
+            landed = any(a['st'] == STAND_ST for a in after)
+            passed = ', came out %d rows %s%s' % (abs(rows), 'below' if rows > 0 else 'above',
+                                                  ' and landed' if landed else '')
+            bonus = 10 + (5 if landed else 0)
+    e = _ev('in_wall', s, ctx, 'points %s, %d samples in a wall, min y %d (%d rows above entry)%s'
+            % (h, hits, min_y, climbed, passed))
+    e['w'] += min(10, hits // 20) + min(60, 3 * climbed) + bonus    # deeper/longer/through clips rank higher
     e['min_y'] = min_y
+    e['through'] = (after[-1]['y'] - s['y']) // 16 if (after and passed) else 0   # rows, + = below
+    e['landed'] = bool(passed) and passed.endswith('landed')
     return [e]
 
 
@@ -124,6 +138,22 @@ def zip_(samples, ctx, plan):
     return []
 
 
+_SOLID_ONLY = bytes(1 if v == 1 else 0 for v in range(256))
+
+
+def _region(ctx, d500: bytes):
+    """Air region for this solid table, cached by which metatiles are solid. Some stages (cave) rewrite other
+    D500 entries every few frames (animated tiles), which would otherwise force a fresh flood fill per sample."""
+    cache = ctx.__dict__.setdefault('_solid_regions', {})
+    key = d500.translate(_SOLID_ONLY)
+    r = cache.get(key)
+    if r is None and ctx.map and ctx.map.valid:
+        r = ctx.map.air_region(ctx.start_cell, d500)
+        if len(cache) < 256:
+            cache[key] = r
+    return r
+
+
 def unreachable_cell(samples, ctx, plan):
     """Body centre in an open cell that is not 4-connected (through open cells) to the start: a pocket that
     can only be entered through a solid. Uses the sample's own solid table, so opened doors count."""
@@ -135,7 +165,7 @@ def unreachable_cell(samples, ctx, plan):
         c, r = cx >> 4, (s['y'] + 32) >> 4
         if not m.inside(c, r) or m.is_solid(c, r, s['d500']):
             continue
-        region = ctx.region_for(s['d500'])
+        region = _region(ctx, s['d500'])
         if region and (c, r) not in region:
             return [_ev('unreachable_cell', s, ctx, 'cell (%d,%d) is sealed off from the start' % (c, r))]
     return []

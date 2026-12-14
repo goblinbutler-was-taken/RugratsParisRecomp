@@ -62,13 +62,11 @@ class KnownAnswers(unittest.TestCase):
 
     def test_lift_clip_through(self):
         """Factory lift beam over the machine block (--warp 23,32): riding down sinks through rows 33-38 to 41."""
-        def clip(rec, prim):
-            return (prim['det'] == 'in_wall' and 33 <= prim['row'] <= 39 and rec['end']
-                    and (rec['end'][1] + 48) >> 4 >= 41)
-        s = _run('known_lift_fuzz.json', clip)
+        def through(ev):   # entered the block, came out 2+ rows below, and stood on a floor again
+            return ev['det'] == 'in_wall' and 33 <= ev['row'] <= 39 and ev.get('through', 0) >= 2 and ev.get('landed')
+        s = _run('known_lift_fuzz.json', lambda rec, prim: through(prim))
         self.assertEqual(s['stopped'], 'stop_when')
-        self.check_candidate(s, lambda c: c['detector'] == 'in_wall' and 33 <= c['event_cell'][1] <= 39
-                             and (c['end'][1] + 48) >> 4 >= 41)
+        self.check_candidate(s, lambda c: any(through(e) for e in c['events']))
 
     def test_lantern_dupe_at_F(self):
         """Warehouse, F tray with lanterns A,B,C,E lit: a jump from under F that lands in another cell counts again."""
