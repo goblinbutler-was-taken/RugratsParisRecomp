@@ -5,6 +5,7 @@
   replay CANDIDATE_DIR      re-run a candidate from its own files and check it still flags the same way
   states [GLOB]             which stage/position each savestate holds
   map STATE [--warp C,R] [--rows A-B]   ASCII collision map of a state's level
+  dash [--port 8765]        live dashboard on http://127.0.0.1:8765/ (watch, start and stop runs, give verdicts)
 """
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ def _newest_run() -> Path:
 
 def cmd_campaign(a):
     cfg = campaign.load(a.file)
+    cfg['_file'] = str(a.file)
     if a.seed is not None:
         cfg['seed'] = a.seed
     s = campaign.run(cfg, workers=a.workers, trials=a.trials, minutes=a.minutes, out=a.out)
@@ -98,6 +100,11 @@ def cmd_map(a):
     print(m.ascii(rows, {(c, rr): '@'}))
 
 
+def cmd_dash(a):
+    from . import dash
+    dash.serve(a.port)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='glitchlab', description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -119,6 +126,9 @@ def main(argv=None):
     p = sub.add_parser('states')
     p.add_argument('glob', nargs='?')
     p.set_defaults(fn=cmd_states)
+    p = sub.add_parser('dash')
+    p.add_argument('--port', type=int, default=8765)
+    p.set_defaults(fn=cmd_dash)
     p = sub.add_parser('map')
     p.add_argument('state')
     p.add_argument('--warp')

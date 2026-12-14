@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Glitch Lab dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{
+  color-scheme: light;
+  --bg:#f6f5f2; --surface:#ffffff; --line:#dddad3; --grid:#ecebe7;
+  --text:#191919; --muted:#666666; --accent:#257de0;
+  --ok:#008a17; --warn:#b26b00; --bad:#c62f30; --tag:#eeede9;
+  --tile-solid:#4a4a4a; --tile-oneway:#9a9a9a; --tile-slope:#7a7a7a; --tile-ladder:#b08a4a; --tile-special:#c9b27a;
+  --tile-dot:#e6e4de; --tile-empty:#ffffff; --visit:37,125,224; --end:#191919;
+  --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s5:#ee7fac; --s6:#008a17; --s7:#6a4ce2; --s8:#ec4647; --sother:#8c8c8c;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    color-scheme: dark;
+    --bg:#121212; --surface:#191919; --line:#333; --grid:#262626;
+    --text:#efefef; --muted:#9c9c9c; --accent:#338ced;
+    --ok:#0aac23; --warn:#d28e05; --bad:#eb6263; --tag:#2a2a2a;
+    --tile-solid:#8a8a8a; --tile-oneway:#5c5c5c; --tile-slope:#6e6e6e; --tile-ladder:#9a7a40; --tile-special:#7d6c45;
+    --tile-dot:#242424; --tile-empty:#191919; --visit:51,140,237; --end:#efefef;
+    --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b; --s6:#0aac23; --s7:#9887ef; --s8:#eb6263; --sother:#7a7a7a;
+  }
+}
+*{box-sizing:border-box}
+body{font:14px/1.45 system-ui,"Segoe UI",sans-serif;margin:0;background:var(--bg);color:var(--text)}
+header{padding:10px 20px;background:var(--surface);border-bottom:1px solid var(--line);display:flex;gap:18px;align-items:center;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+header h1{font-size:17px;margin:0}
+.muted{color:var(--muted)} .small{font-size:12px}
+.layout{display:grid;grid-template-columns:290px 1fr;gap:16px;padding:16px 20px;align-items:start}
+@media (max-width:900px){.layout{grid-template-columns:1fr}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:16px}
+.panel h2{font-size:14px;margin:0 0 8px}
+.panel h2 .muted{font-weight:normal}
+#runs{list-style:none;margin:0;padding:0;max-height:calc(100vh - 140px);overflow:auto}
+#runs li{padding:7px 8px;border-radius:6px;cursor:pointer;border:1px solid transparent}
+#runs li:hover{background:var(--bg)} #runs li.sel{border-color:var(--accent);background:var(--bg)}
+#runs .rn{font-family:Consolas,monospace;font-size:12px;word-break:break-all}
+.badge{display:inline-block;padding:0 7px;border-radius:9px;font-size:12px;background:var(--tag);white-space:nowrap}
+.badge.running,.badge.starting{background:var(--accent);color:#fff}
+.badge.finished{color:var(--ok);border:1px solid var(--ok);background:transparent}
+.badge.stopped{color:var(--warn);border:1px solid var(--warn);background:transparent}
+.badge.crashed{background:var(--bad);color:#fff}
+.tag{display:inline-block;padding:0 7px;border-radius:9px;background:var(--tag);margin:0 4px 2px 0;font-size:12px}
+.tag.ok{color:var(--ok)} .tag.warn{color:var(--warn)} .tag.bad{color:var(--bad)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin:10px 0}
+.tile{border:1px solid var(--line);border-radius:6px;padding:7px 10px}
+.tile .v{font-size:20px;font-variant-numeric:tabular-nums}
+.tile .k{font-size:12px;color:var(--muted)}
+.bar{height:10px;background:var(--grid);border-radius:5px;overflow:hidden;margin:3px 0 8px}
+.bar > div{height:100%;background:var(--accent);border-radius:5px;transition:width .4s}
+.barlabel{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+button,select,input{font:inherit;color:inherit}
+button{padding:4px 11px;border:1px solid var(--line);background:var(--bg);border-radius:5px;cursor:pointer}
+button:hover{border-color:var(--muted)} button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.danger{color:var(--bad);border-color:var(--bad)} button:disabled{opacity:.5;cursor:default}
+select,input{padding:3px 6px;border:1px solid var(--line);border-radius:5px;background:var(--surface)}
+input[type=number]{width:80px}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:3px 8px 3px 0;vertical-align:top;border-bottom:1px solid var(--grid)}
+th{font-weight:600;font-size:12px;color:var(--muted)}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+code{font:12px Consolas,monospace;background:var(--bg);padding:2px 4px;border-radius:3px;word-break:break-all}
+.mono{font-family:Consolas,monospace;font-size:12px}
+tr.fresh td{animation:fresh 4s ease-out}
+@keyframes fresh{from{background:rgba(var(--visit),.28)}to{background:transparent}}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px} @media (max-width:1200px){.two{grid-template-columns:1fr}}
+.chartwrap{position:relative}
+.chartwrap canvas{width:100%;height:220px;display:block}
+.tip{position:absolute;pointer-events:none;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.15);display:none;z-index:4;white-space:nowrap}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;margin-top:4px}
+#mapbox{overflow:auto;max-height:560px;border:1px solid var(--line);border-radius:6px;position:relative;background:var(--tile-empty)}
+#mapbox canvas{display:block;image-rendering:pixelated;width:auto;height:auto}
+.card{border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:12px}
+.card h3{font:600 13px Consolas,monospace;margin:0 0 6px;word-break:break-all}
+.card img{image-rendering:pixelated;max-width:100%;border:1px solid var(--line);margin-top:6px;display:block}
+.verdict button.on{background:var(--text);color:var(--surface);border-color:var(--text)}
+.copy{padding:0 6px;font-size:11px;margin-left:4px}
+pre.log{max-height:260px;overflow:auto;background:var(--bg);padding:8px;border-radius:6px;font-size:12px;white-space:pre-wrap}
+.err{color:var(--bad)}
+.feed td{font-size:12px}
+.empty{color:var(--muted);font-style:italic}
+details summary{cursor:pointer}
+</style></head><body>
+<header>
+  <h1>Glitch Lab</h1>
+  <form id="startForm" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap" onsubmit="return false">
+    <label>campaign <select id="cFile"></select></label>
+    <label>trials <input id="cTrials" type="number" min="1" placeholder="file"></label>
+    <label>minutes <input id="cMinutes" type="number" min="0.1" step="0.1" placeholder="file"></label>
+    <label>workers <input id="cWorkers" type="number" min="1" placeholder="auto"></label>
+    <label>seed <input id="cSeed" type="number" placeholder="file"></label>
+    <button id="startBtn" class="primary" type="button">Start campaign</button>
+    <span id="startMsg" class="small muted"></span>
+  </form>
+</header>
+<div class="layout">
+  <aside>
+    <div class="panel"><h2>Runs <span class="muted small" id="runsAge"></span></h2><ul id="runs"></ul></div>
+  </aside>
+  <main id="main"><div class="panel empty">Pick a run on the left, or start a campaign above.</div></main>
+</div>
+
+<script>
+'use strict';
+// Detector colours follow the detector, never its rank: 8 fixed slots, the rest fold into "other".
+const DET_ORDER = ['in_wall','oob','zip','unreachable_cell','counter_anomaly','height_gain','crash','softlock'];
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const detColor = d => { const i = DET_ORDER.indexOf(d); return css(i < 0 ? '--sother' : '--s' + (i + 1)); };
+const detKey = d => DET_ORDER.includes(d) ? d : 'other';
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtN = n => n == null ? '–' : Number(n).toLocaleString();
+function fmtDur(s){ if (s == null) return '–'; s = Math.round(s); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
+  return h ? `${h}h ${String(m).padStart(2,'0')}m` : `${m}:${String(x).padStart(2,'0')}`; }
+function ago(t, now){ if (!t) return ''; const s = Math.max(0, (now || Date.now()/1000) - t);
+  return s < 60 ? Math.round(s) + ' s ago' : s < 3600 ? Math.round(s/60) + ' min ago' : s < 86400 ? Math.round(s/3600) + ' h ago' : Math.round(s/86400) + ' d ago'; }
+async function api(path, body){
+  const r = await fetch(path, body ? {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)} : {cache:'no-store'});
+  const j = await r.json().catch(() => ({error: 'bad response'}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+let selected = decodeURIComponent((location.hash.match(/run=([^&]+)/) || [])[1] || '');
+let runs = [];
+let seenSigs = null;          // signatures already shown for the selected run (to highlight new ones)
+let mapData = null, heatData = null, mapRun = null, mapScrolled = false;
+let lastRunData = null;
+
+// ---------------------------------------------------------------------------------------- runs list
+async function loadRuns(){
+  try {
+    const j = await api('/api/runs');
+    runs = j.runs;
+    $('#runsAge').textContent = '(' + runs.length + ')';
+    const ul = $('#runs');
+    ul.innerHTML = runs.map(r => `<li data-run="${esc(r.run)}" class="${r.run === selected ? 'sel' : ''}">
+      <div class="rn">${esc(r.run)}</div>
+      <div class="small"><span class="badge ${esc(r.state)}">${esc(r.state)}${r.state === 'running' && r.phase !== 'trials' ? ' · ' + esc(r.phase) : ''}</span>
+      <span class="muted">${fmtN(r.trials)}${r.budget_trials ? ' / ' + fmtN(r.budget_trials) : ''} trials · ${r.signatures} sig · ${r.candidates} cand</span></div>
+      <div class="small muted">${r.started ? new Date(r.started*1000).toLocaleString() : ''}${r.stale ? ' · <span class="err">no update for a while</span>' : ''}</div></li>`).join('')
+      || '<li class="empty">No runs yet.</li>';
+    ul.querySelectorAll('li[data-run]').forEach(li => li.onclick = () => select(li.dataset.run));
+    const me = runs.find(x => x.run === selected);
+    if (me && lastRunData && lastRunData.status && (me.state !== lastRunData.status.state || me.phase !== lastRunData.status.phase)) loadRun();
+  } catch (e) { $('#runsAge').textContent = '(server unreachable)'; }
+}
+
+function select(run){
+  if (run !== selected) { seenSigs = null; mapData = null; heatData = null; mapRun = null; mapScrolled = false; lastRunData = null; }
+  selected = run;
+  location.hash = 'run=' + encodeURIComponent(run);
+  document.querySelectorAll('#runs li').forEach(li => li.classList.toggle('sel', li.dataset.run === run));
+  $('#main').innerHTML = skeleton();
+  bindStatic();
+  loadRun(true);
+}
+
+// ---------------------------------------------------------------------------------------- run view
+function skeleton(){
+  return `
+  <div class="panel" id="hdr"></div>
+  <div class="two">
+    <div class="panel"><h2>Trials over time</h2><div class="chartwrap"><canvas id="chTrials"></canvas><div class="tip"></div></div></div>
+    <div class="panel"><h2>Detector hits over time <span class="muted small">(trials flagged, cumulative)</span></h2>
+      <div class="chartwrap"><canvas id="chDets"></canvas><div class="tip"></div></div><div class="legend" id="detLegend"></div></div>
+  </div>
+  <div class="two">
+    <div class="panel"><h2>Signatures <span class="muted small" id="sigCount"></span></h2><div id="sigs" style="max-height:420px;overflow:auto"></div></div>
+    <div class="panel"><h2>Detector hits</h2><div id="dets"></div>
+      <h2 style="margin-top:14px">Latest trials</h2><div id="recent" class="feed"></div></div>
+  </div>
+  <div class="panel"><h2>Level map <span class="muted small" id="mapInfo"></span></h2>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:6px" class="small">
+      <label>zoom <select id="mapZoom"><option>2</option><option>3</option><option selected>4</option><option>6</option><option>8</option><option>12</option></select> px/cell</label>
+      <label><input type="checkbox" id="lyVisits" checked> where trials went</label>
+      <label><input type="checkbox" id="lyEnds" checked> end cells</label>
+      <label><input type="checkbox" id="lyEvents" checked> flags</label>
+      <label>flag <select id="mapDet"><option value="">all detectors</option></select></label>
+      <label><input type="checkbox" id="lyBase" checked> baseline path</label>
+    </div>
+    <div class="chartwrap"><div id="mapbox"><canvas id="map"></canvas></div><div class="tip" id="mapTip"></div></div>
+    <div class="legend small" id="mapLegend"></div>
+  </div>
+  <div class="panel"><h2>Candidates <span class="muted small" id="candInfo"></span></h2>
+    <div class="small" style="margin-bottom:8px"><label><input type="checkbox" id="hideJunk"> hide junk</label></div>
+    <div id="cards"></div></div>
+  <div class="panel"><details id="logBox"><summary><b>Launch log</b> <span class="muted small">(only for runs started from this page)</span></summary><pre class="log" id="log"></pre></details></div>`;
+}
+
+function bindStatic(){
+  ['mapZoom','lyVisits','lyEnds','lyEvents','mapDet','lyBase'].forEach(id => $('#' + id).onchange = drawMap);
+  $('#hideJunk').onchange = () => lastRunData && renderCards(lastRunData);
+  $('#logBox').ontoggle = () => $('#logBox').open && loadLog();
+  attachChartHover($('#chTrials'));
+  attachChartHover($('#chDets'));
+  attachMapHover();
+}
+
+async function loadRun(first){
+  if (!selected) return;
+  const run = selected;
+  let j;
+  try { j = await api('/api/run/' + encodeURIComponent(run)); } catch (e) { $('#hdr') && ($('#hdr').innerHTML = `<span class="err">${esc(e.message)}</span>`); return; }
+  if (run !== selected) return;
+  lastRunData = j;
+  const s = j.status;
+  renderHeader(s, j.now);
+  renderCharts(s);
+  renderSigs(s);
+  renderDets(s);
+  renderRecent(s);
+  renderCards(j);
+  const live = s.state === 'running' || s.state === 'starting';
+  if (s.has_map && (!mapData || mapRun !== run)) {
+    try { mapData = await api('/api/run/' + encodeURIComponent(run) + '/map'); mapRun = run; } catch (e) {}
+  }
+  if (first || live || !heatData) {
+    try { heatData = await api('/api/run/' + encodeURIComponent(run) + '/heat'); } catch (e) {}
+    drawMap();
+  }
+  if (s.state === 'crashed' && s.has_log && first) { $('#logBox').open = true; }
+  if ($('#logBox').open) loadLog();
+}
+
+async function loadLog(){
+  try { const j = await api('/api/run/' + encodeURIComponent(selected) + '/log'); const pre = $('#log');
+    const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 5;
+    pre.textContent = j.log || '(no launch log: this run was not started from the dashboard)';
+    if (atEnd) pre.scrollTop = pre.scrollHeight; } catch (e) {}
+}
+
+function renderHeader(s, now){
+  const live = s.state === 'running' || s.state === 'starting';
+  const tb = s.budget_trials, mb = s.budget_minutes;
+  const tPct = tb ? Math.min(100, 100 * s.trials / tb) : 0;
+  const mPct = mb ? Math.min(100, 100 * (s.elapsed_s || 0) / (mb * 60)) : 0;
+  const cPct = s.candidates_total ? 100 * s.candidates_done / s.candidates_total : 0;
+  const stoppedTxt = {budget: 'trial budget used', time: 'minutes budget used', exhausted: 'strategy ran out of plans',
+    stop_when: 'stop_when condition hit', user: 'stopped from the dashboard', interrupted: 'interrupted (Ctrl+C)', error: 'error'}[s.stopped] || s.stopped;
+  $('#hdr').innerHTML = `
+    <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:start">
+      <div><h2 style="font-size:16px;margin:0" class="mono">${esc(s.run)}</h2>
+      <div style="margin-top:4px"><span class="badge ${esc(s.state)}">${esc(s.state)}</span>
+        ${live ? `<span class="tag">phase: ${esc(s.phase)}</span>` : ''}
+        ${s.stopped ? `<span class="tag">${esc(stoppedTxt)}</span>` : ''}
+        ${s.stop_requested && live ? '<span class="tag warn">stop requested: finishing the batch, then writing candidates</span>' : ''}
+        ${s.stale ? '<span class="tag bad">no status update for ' + esc(ago(s.updated, now)) + '</span>' : ''}
+        ${s.legacy ? '<span class="tag">older run: no live status recorded</span>' : ''}
+        ${s.setup_only === true ? '<span class="tag warn">setup-only (warp/poke)</span>' : s.setup_only === false ? '<span class="tag ok">faithful state</span>' : ''}
+        </div>
+      <div class="small muted" style="margin-top:4px">${esc(s.why || '')}</div>
+      <div class="small muted">${[s.stage && 'stage ' + s.stage, s.campaign_state, s.warp && 'warp ' + s.warp, s.strategy && 'strategy ' + s.strategy,
+           s.baseline_flags && s.baseline_flags.length && 'baseline flags (ignored): ' + s.baseline_flags.join(', ')].filter(Boolean).map(esc).join(' · ')}
+           ${s.updated ? ' · updated ' + esc(ago(s.updated, now)) : ''}</div>
+      ${s.error ? `<div class="err small" style="margin-top:4px">${esc(s.error)}</div>` : ''}</div>
+      <div>${live && !s.pending ? `<button class="danger" id="stopBtn" ${s.stop_requested ? 'disabled' : ''}>Stop run</button>` : ''}</div>
+    </div>
+    <div class="tiles">
+      ${tile(fmtN(s.trials) + (tb ? ' <span class="small muted">/ ' + fmtN(tb) + '</span>' : ''), 'trials')}
+      ${tile(fmtDur(s.elapsed_s) + (mb ? ' <span class="small muted">/ ' + fmtDur(mb * 60) + '</span>' : ''), 'elapsed (trial loop)')}
+      ${tile(fmtN(s.trials_per_hour), 'trials / hour')}
+      ${tile(s.avg_ms ? (s.avg_ms / 1000).toFixed(1) + ' s' : '–', 'per trial (one worker)')}
+      ${tile(fmtN(s.workers), 'workers')}
+      ${tile(fmtN(s.flagged), 'flagged trials')}
+      ${tile(fmtN((s.signatures || []).length), 'signatures')}
+      ${tile(fmtN(s.candidates_done ?? 0) + (s.candidates_total ? ' <span class="small muted">/ ' + s.candidates_total + '</span>' : ''), 'candidates written')}
+    </div>
+    ${tb ? bar('trials', tPct, fmtN(s.trials) + ' of ' + fmtN(tb)) : ''}
+    ${mb ? bar('time budget', mPct, fmtDur(s.elapsed_s) + ' of ' + fmtDur(mb * 60)) : ''}
+    ${s.phase === 'candidates' ? bar('writing candidate folders (screenshots, states, replay check)', cPct, s.candidates_done + ' of ' + s.candidates_total) : ''}`;
+  const b = $('#stopBtn');
+  if (b) b.onclick = async () => {
+    if (!confirm('Stop ' + s.run + '? It finishes the current batch, then writes candidates for what it found.')) return;
+    b.disabled = true;
+    try { await api('/api/stop', {run: s.run}); loadRun(); } catch (e) { alert(e.message); b.disabled = false; }
+  };
+}
+const tile = (v, k) => `<div class="tile"><div class="v">${v}</div><div class="k">${esc(k)}</div></div>`;
+const bar = (label, pct, txt) => `<div class="barlabel"><span>${esc(label)}</span><span>${esc(txt)} · ${pct.toFixed(0)}%</span></div><div class="bar"><div style="width:${pct.toFixed(1)}%"></div></div>`;
+
+function renderSigs(s){
+  const sigs = (s.signatures || []).slice();
+  $('#sigCount').textContent = sigs.length ? '(' + sigs.length + (sigs.some(x => x.first_trial) ? ', newest first)' : ', by score)') : '';
+  if (!sigs.length) { $('#sigs').innerHTML = '<div class="empty">None yet. A signature is a new kind of hit (detector + stage + cell + how it ended).</div>'; seenSigs = seenSigs || new Set(); return; }
+  sigs.sort((a, b) => (b.first_trial || 0) - (a.first_trial || 0));
+  const fresh = seenSigs ? new Set(sigs.filter(x => !seenSigs.has(x.sig)).map(x => x.sig)) : new Set();
+  seenSigs = new Set(sigs.map(x => x.sig));
+  $('#sigs').innerHTML = `<table><tr><th>signature</th><th class="num">score</th><th class="num">hits</th><th class="num">first</th><th>what</th></tr>
+    ${sigs.map(x => `<tr class="${fresh.has(x.sig) ? 'fresh' : ''}"><td class="mono" style="white-space:nowrap"><span class="dot" style="background:${detColor(x.det)}"></span>${esc(x.sig)}</td>
+      <td class="num">${x.score}</td><td class="num">${x.hits}</td>
+      <td class="num small">${x.first_trial ? '#' + x.first_trial : ''}${x.first_t != null ? '<br><span class="muted">' + fmtDur(x.first_t) + '</span>' : ''}</td>
+      <td class="small">${esc(x.info)}</td></tr>`).join('')}</table>`;
+}
+
+function renderDets(s){
+  const h = s.detector_hits || {};
+  const keys = Object.keys(h).sort((a, b) => h[b] - h[a]);
+  const max = Math.max(1, ...keys.map(k => h[k]));
+  $('#dets').innerHTML = keys.length ? `<table>${keys.map(k => `<tr><td style="width:40%"><span class="dot" style="background:${detColor(k)}"></span>${esc(k)}</td>
+    <td><div class="bar" style="margin:4px 0"><div style="width:${100 * h[k] / max}%;background:${detColor(k)}"></div></div></td>
+    <td class="num" style="width:60px">${fmtN(h[k])}</td></tr>`).join('')}</table>` : '<div class="empty">No detector has fired yet.</div>';
+}
+
+function renderRecent(s){
+  const r = (s.recent || []).slice().reverse();
+  $('#recent').innerHTML = r.length ? `<table><tr><th>#</th><th class="num">score</th><th>flags</th><th>end (x,y)</th><th class="num">ms</th></tr>
+    ${r.map(t => `<tr><td>${t.id}</td><td class="num">${t.score}</td><td>${t.flags.map(f => `<span class="tag"><span class="dot" style="background:${detColor(f)}"></span>${esc(f)}</span>`).join('') || '<span class="muted">–</span>'}${t.exit ? ' <span class="tag bad">exit ' + t.exit + '</span>' : ''}</td>
+      <td class="mono">${t.end ? t.end.join(',') : '–'}</td><td class="num">${fmtN(t.ms)}</td></tr>`).join('')}</table>` : '<div class="empty">No trials yet.</div>';
+}
+
+// ---------------------------------------------------------------------------------------- charts
+// series: [{name, color, pts:[[x,y]...]}]; one y axis per chart.
+const charts = new Map();
+function renderCharts(s){
+  const ser = s.series || [];
+  if (!ser.length) {
+    drawChart($('#chTrials'), [], {empty: s.legacy ? 'Older run: no time series was recorded.' : 'Waiting for the first batch…'});
+    drawChart($('#chDets'), [], {empty: s.legacy ? 'Older run: no time series was recorded.' : 'Waiting for the first batch…'});
+    $('#detLegend').innerHTML = ''; return;
+  }
+  drawChart($('#chTrials'), [
+    {name: 'trials', color: css('--s1'), pts: ser.map(p => [p[0], p[1]])},
+  ], {xLabel: 'time', yLabel: 'trials'});
+  const dets = new Set();
+  ser.forEach(p => Object.keys(p[4] || {}).forEach(d => dets.add(detKey(d))));
+  const order = DET_ORDER.filter(d => dets.has(d)).concat(dets.has('other') ? ['other'] : []);
+  const series = order.map(d => ({name: d === 'other' ? 'other detectors' : d, color: d === 'other' ? css('--sother') : detColor(d),
+    pts: ser.map(p => [p[0], Object.entries(p[4] || {}).reduce((a, [k, v]) => a + (detKey(k) === d ? v : 0), 0)])}));
+  drawChart($('#chDets'), series, {xLabel: 'time', yLabel: 'trials flagged', empty: series.length ? null : 'No detector has fired yet.', direct: series.length <= 4});
+  $('#detLegend').innerHTML = series.map(x => `<span><span class="dot" style="background:${x.color}"></span>${esc(x.name)}</span>`).join('');
+}
+
+function niceMax(v){ if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const f = v / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; }
+
+function drawChart(cv, series, opt){
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 400, H = cv.clientHeight || 220;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const L = 52, R = opt.direct ? 110 : 14, T = 10, B = 26;
+  charts.set(cv, {series, L, R, T, B, W, H});
+  g.font = '12px system-ui, Segoe UI, sans-serif';
+  if (!series.length || opt.empty) { g.fillStyle = css('--muted'); g.fillText(opt.empty || 'No data', L, H / 2); return; }
+  const xs = series[0].pts.map(p => p[0]);
+  const xMax = Math.max(1, xs[xs.length - 1]);
+  const yMax = niceMax(Math.max(1, ...series.flatMap(s => s.pts.map(p => p[1]))));
+  const X = x => L + (W - L - R) * x / xMax, Y = y => H - B - (H - T - B) * y / yMax;
+  charts.get(cv).X = X; charts.get(cv).Y = Y; charts.get(cv).xMax = xMax;
+  g.strokeStyle = css('--grid'); g.lineWidth = 1; g.fillStyle = css('--muted');
+  for (let i = 0; i <= 4; i++) { const y = yMax * i / 4, py = Math.round(Y(y)) + .5;
+    g.beginPath(); g.moveTo(L, py); g.lineTo(W - R, py); g.stroke();
+    g.textAlign = 'right'; g.fillText(fmtN(Math.round(y)), L - 6, py + 4); }
+  g.textAlign = 'center';
+  for (let i = 0; i <= 4; i++) { const x = xMax * i / 4; g.fillText(fmtDur(x), X(x), H - 8); }
+  for (const s of series) {
+    g.strokeStyle = s.color; g.lineWidth = 2; g.lineJoin = 'round'; g.beginPath();
+    s.pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke();
+  }
+  if (opt.direct) {   // name each line at its end, nudged apart so labels never collide
+    const ends = series.map(s => ({s, y: Y(s.pts[s.pts.length - 1][1])})).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 14) ends[i].y = ends[i - 1].y + 14;
+    g.textAlign = 'left'; g.fillStyle = css('--text');
+    ends.forEach(e => g.fillText(e.s.name, W - R + 6, Math.min(H - B, e.y) + 4));
+  }
+}
+
+function attachChartHover(cv){
+  const tip = cv.parentElement.querySelector('.tip');
+  cv.onmousemove = ev => {
+    const c = charts.get(cv); if (!c || !c.X || !c.series.length) return;
+    const r = cv.getBoundingClientRect(), mx = ev.clientX - r.left;
+    const xv = (mx - c.L) / (c.W - c.L - c.R) * c.xMax;
+    const pts = c.series[0].pts; let bi = 0;
+    pts.forEach((p, i) => { if (Math.abs(p[0] - xv) < Math.abs(pts[bi][0] - xv)) bi = i; });
+    drawChartCached(cv);
+    const g = cv.getContext('2d'), px = c.X(pts[bi][0]);
+    g.strokeStyle = css('--muted'); g.lineWidth = 1; g.beginPath(); g.moveTo(px, c.T); g.lineTo(px, c.H - c.B); g.stroke();
+    c.series.forEach(s => { const p = s.pts[bi]; g.fillStyle = s.color; g.strokeStyle = css('--surface'); g.lineWidth = 2;
+      g.beginPath(); g.arc(c.X(p[0]), c.Y(p[1]), 4, 0, 7); g.fill(); g.stroke(); });
+    tip.innerHTML = `<b>${fmtDur(pts[bi][0])}</b><br>` + c.series.map(s => `<span class="dot" style="background:${s.color}"></span>${esc(s.name)}: ${fmtN(s.pts[bi][1])}`).join('<br>');
+    tip.style.display = 'block';
+    tip.style.left = Math.min(px + 12, c.W - tip.offsetWidth - 4) + 'px'; tip.style.top = '10px';
+  };
+  cv.onmouseleave = () => { tip.style.display = 'none'; drawChartCached(cv); };
+}
+function drawChartCached(cv){ const c = charts.get(cv); if (c) drawChart(cv, c.series, {direct: c.R > 20}); }
+
+// ---------------------------------------------------------------------------------------- level map
+const TILE = {'#': '--tile-solid', '=': '--tile-oneway', '/': '--tile-slope', '\\': '--tile-slope', 'L': '--tile-ladder', '*': '--tile-special', '.': '--tile-dot'};
+const TILE_NAME = {'#': 'solid', '=': 'one-way', '/': 'slope', '\\': 'slope', 'L': 'ladder', '*': 'special', '.': 'tile, no collision', ' ': 'empty'};
+function parseKey(k){ const [c, r] = k.split(',').map(Number); return [c, r]; }
+
+function drawMap(){
+  const cv = $('#map'); if (!cv) return;
+  const z = +$('#mapZoom').value;
+  const h = heatData || {visits: {}, ends: {}, events: {}};
+  const m = mapData && mapData.valid ? mapData : null;
+  // detector filter options
+  const dsel = $('#mapDet'), have = new Set();
+  Object.values(h.events || {}).forEach(o => Object.keys(o).forEach(d => have.add(d)));
+  const cur = dsel.value;
+  const opts = [''].concat([...have].sort());
+  if (dsel.options.length !== opts.length || [...dsel.options].some((o, i) => o.value !== opts[i])) {
+    dsel.innerHTML = opts.map(d => `<option value="${esc(d)}">${d ? esc(d) : 'all detectors'}</option>`).join(''); dsel.value = have.has(cur) ? cur : '';
+  }
+  let W, Hh, c0 = 0, r0 = 0;
+  if (m) { W = m.width; Hh = m.rows; }
+  else {  // no collision map (older run or not a side-scroller): just bound the cells we have
+    const all = [...Object.keys(h.visits || {}), ...Object.keys(h.ends || {}), ...Object.keys(h.events || {})].map(parseKey);
+    if (!all.length) { cv.width = 1; cv.height = 1; $('#mapInfo').textContent = '(nothing to draw yet)'; return; }
+    c0 = Math.min(...all.map(a => a[0])) - 2; r0 = Math.min(...all.map(a => a[1])) - 2;
+    W = Math.max(...all.map(a => a[0])) - c0 + 3; Hh = Math.max(...all.map(a => a[1])) - r0 + 3;
+  }
+  cv.width = W * z; cv.height = Hh * z;
+  const g = cv.getContext('2d');
+  g.fillStyle = css('--tile-empty'); g.fillRect(0, 0, cv.width, cv.height);
+  if (m) {
+    const cols = {}; for (const k in TILE) cols[k] = css(TILE[k]);
+    for (let r = 0; r < m.rows; r++) { const line = m.grid[r];
+      for (let c = 0; c < line.length; c++) { const ch = line[c]; if (ch !== ' ') { g.fillStyle = cols[ch]; g.fillRect(c * z, r * z, z, z); } } }
+  }
+  const P = (c, r) => [(c - c0) * z, (r - r0) * z];
+  if ($('#lyVisits').checked) {
+    const vs = Object.values(h.visits || {}), vmax = Math.max(1, ...vs);
+    const rgb = css('--visit');
+    for (const [k, n] of Object.entries(h.visits || {})) { const [c, r] = parseKey(k), [x, y] = P(c, r);
+      const a = 0.18 + 0.67 * Math.log(1 + n) / Math.log(1 + vmax);
+      g.fillStyle = `rgba(${rgb},${a.toFixed(3)})`; g.fillRect(x, y, z, z); }
+  }
+  if ($('#lyBase').checked && m && m.baseline_cells) {
+    g.fillStyle = css('--s4');
+    for (const [c, r] of m.baseline_cells) { const [x, y] = P(c, r); const s = Math.max(1, z / 3); g.fillRect(x + z / 2 - s / 2, y + z / 2 - s / 2, s, s); }
+  }
+  if ($('#lyEnds').checked) {
+    g.strokeStyle = css('--end'); g.lineWidth = Math.max(1, z / 6);
+    for (const k of Object.keys(h.ends || {})) { const [c, r] = parseKey(k), [x, y] = P(c, r);
+      g.beginPath(); g.moveTo(x + 1, y + 1); g.lineTo(x + z - 1, y + z - 1); g.moveTo(x + z - 1, y + 1); g.lineTo(x + 1, y + z - 1); g.stroke(); }
+  }
+  if ($('#lyEvents').checked) {
+    const want = dsel.value;
+    for (const [k, o] of Object.entries(h.events || {})) {
+      const dets = Object.keys(o).filter(d => !want || d === want); if (!dets.length) continue;
+      const top = dets.sort((a, b) => o[b] - o[a])[0];
+      const [c, r] = parseKey(k), [x, y] = P(c, r), pad = z >= 6 ? 1 : 0;
+      g.fillStyle = css('--surface'); g.fillRect(x - 1, y - 1, z + 2, z + 2);    // 1px ring so flags read over the heat
+      g.fillStyle = detColor(top); g.fillRect(x + pad, y + pad, z - 2 * pad, z - 2 * pad);
+    }
+  }
+  const mark = (cell, color, label) => { if (!cell) return; const [x, y] = P(cell[0], cell[1]);
+    g.strokeStyle = color; g.lineWidth = 2; g.strokeRect(x - 2, y - 2, z + 4, z + 4);
+    if (z >= 4) { g.fillStyle = color; g.font = 'bold 11px system-ui'; g.fillText(label, x + z + 4, y + z); } };
+  if (m) { mark(m.start_cell, css('--s2'), 'start'); if (m.warp) mark(m.warp, css('--s7'), 'warp'); }
+  $('#mapInfo').textContent = m ? `(stage ${m.stage_name || ''}, ${m.width} × ${m.rows} cells of 16 px${h.legacy ? '; older run: end cells and flags only' : ''})`
+                                : '(no collision map for this run; cells only)';
+  const flagDets = [...have].sort();
+  $('#mapLegend').innerHTML = [
+    ['--tile-solid', 'solid'], ['--tile-oneway', 'one-way'], ['--tile-slope', 'slope'], ['--tile-ladder', 'ladder'], ['--tile-special', 'special tile'],
+  ].map(([v, n]) => `<span><span class="dot" style="background:${css(v)}"></span>${n}</span>`).join('') +
+    `<span><span class="dot" style="background:rgba(${css('--visit')},.7)"></span>trials passed through (darker = more)</span>
+     <span>✕ trial ended here</span><span><span class="dot" style="background:${css('--s4')}"></span>baseline (do-nothing) path</span>` +
+    flagDets.map(d => `<span><span class="dot" style="background:${detColor(d)}"></span>flag: ${esc(d)}</span>`).join('');
+  cv._geo = {z, c0, r0, m, h};
+  if (m && !mapScrolled && m.start_cell) {   // open the map around the start cell
+    const box = $('#mapbox'); box.scrollTop = Math.max(0, m.start_cell[1] * z - box.clientHeight / 2);
+    box.scrollLeft = Math.max(0, m.start_cell[0] * z - box.clientWidth / 2); mapScrolled = true;
+  }
+}
+
+function attachMapHover(){
+  const cv = $('#map'), tip = $('#mapTip'), box = $('#mapbox');
+  cv.onmousemove = ev => {
+    const geo = cv._geo; if (!geo) return;
+    const r = cv.getBoundingClientRect();
+    const c = Math.floor((ev.clientX - r.left) / geo.z) + geo.c0, rr = Math.floor((ev.clientY - r.top) / geo.z) + geo.r0;
+    const k = c + ',' + rr, h = geo.h;
+    const ch = geo.m && geo.m.grid[rr] ? geo.m.grid[rr][c] : undefined;
+    const ev2 = h.events && h.events[k];
+    tip.innerHTML = `<b>cell ${c},${rr}</b>${ch !== undefined ? ' · ' + esc(TILE_NAME[ch] || '?') : ''}<br>
+      passed through: ${fmtN((h.visits || {})[k] || 0)} trials<br>ended here: ${fmtN((h.ends || {})[k] || 0)}` +
+      (ev2 ? '<br>' + Object.entries(ev2).map(([d, n]) => `<span class="dot" style="background:${detColor(d)}"></span>${esc(d)}: ${n}`).join('<br>') : '') +
+      (geo.m && geo.m.start_cell && geo.m.start_cell[0] === c && geo.m.start_cell[1] === rr ? '<br>start cell' : '');
+    tip.style.display = 'block';
+    const br = box.getBoundingClientRect();
+    tip.style.left = Math.min(ev.clientX - br.left + 14, br.width - tip.offsetWidth - 4) + 'px';
+    tip.style.top = (ev.clientY - br.top + 14) + 'px';
+  };
+  cv.onmouseleave = () => tip.style.display = 'none';
+}
+
+// ---------------------------------------------------------------------------------------- candidates
+function renderCards(j){
+  const s = j.status, cards = j.cards || [], verdicts = j.verdicts || {};
+  const live = s.state === 'running' || s.state === 'starting';
+  $('#candInfo').textContent = cards.length ? `(${cards.length}; verdicts saved to queue.jsonl in the run folder)` : '';
+  const root = $('#cards');
+  if (!cards.length) {
+    root.innerHTML = `<div class="empty">${live ? (s.phase === 'candidates' ? 'Writing candidate folders…' : 'Candidates are written when the trial loop ends (budget, time, stop_when or Stop). New signatures show up above as they are found.') : 'This run has no candidates.'}</div>`;
+    return;
+  }
+  // Keep cards whose note box has focus (don't clobber typing) by only re-rendering when something changed.
+  const key = JSON.stringify([cards.map(c => c.sig), verdicts, $('#hideJunk').checked]);
+  if (root.dataset.key === key) return;
+  if (root.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+  root.dataset.key = key;
+  const hide = $('#hideJunk').checked;
+  const base = '/files/' + encodeURIComponent(s.run) + '/candidates/';
+  root.innerHTML = '';
+  for (const c of cards) {
+    const v = verdicts[c.sig] || {};
+    if (hide && v.verdict === 'junk') continue;
+    const dir = base + encodeURIComponent(c.sig) + '/';
+    const el = document.createElement('div'); el.className = 'card';
+    const cmds = [['replay', c.replay_cmd], ['load glitch', c.load_cmd], ['lab', c.lab_replay]];
+    el.innerHTML = `<h3><span class="dot" style="background:${detColor(c.detector)}"></span>${esc(c.sig)}</h3>
+      <div><span class="tag">score ${c.score}</span><span class="tag">${c.hits} hits</span><span class="tag">${esc(c.stage)}</span>
+      ${c.setup_only ? '<span class="tag warn">setup-only (warp/poke)</span>' : '<span class="tag ok">faithful state</span>'}
+      ${c.replay_ok ? '<span class="tag ok">replays identically</span>' : '<span class="tag bad">replay differs</span>'}
+      ${c.redetected === false ? '<span class="tag bad">replay no longer flags</span>' : ''}
+      ${(c.flags || []).map(f => '<span class="tag">' + esc(f) + '</span>').join('')}</div>
+      <p style="margin:6px 0">${esc(c.info)} at frame ${c.event_frame}, cell ${esc(c.event_cell)}. Ends at ${esc(c.end)};
+      baseline ends at ${esc(c.baseline && c.baseline.end)} (min y ${esc(c.baseline && c.baseline.min_y)} vs ${esc(c.min_y)}). First seen in trial #${c.first_trial}, best #${c.best_trial}.</p>
+      <img src="${dir}strip.png" alt="screenshots around the event" loading="lazy" onerror="this.remove()">
+      <img src="${dir}overview.png" alt="whole trial" loading="lazy" onerror="this.remove()">
+      <table style="margin-top:6px">${cmds.map(([k, cmd]) => `<tr><td class="small" style="width:90px">${k}</td><td><code>${esc(cmd)}</code><button class="copy" data-copy="${esc(cmd)}">copy</button></td></tr>`).join('')}
+      <tr><td class="small">files</td><td class="small">${[['input.txt', 'input.txt'], ['ram.csv', 'ram.csv'], ['card.json', 'card.json'], ['at_event.state', 'at_event.state'], ['setup.state', 'setup.state'], ['end.state', 'end.state']]
+        .map(([n, f]) => `<a href="${dir}${f}" target="_blank">${n}</a>`).join(' · ')}</td></tr></table>
+      <details><summary class="small">all events</summary><pre class="small">${esc(JSON.stringify(c.events, null, 1))}</pre></details>
+      <div class="verdict" style="margin-top:8px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        ${['real', 'needs-work', 'junk'].map(x => `<button data-v="${x}" class="${v.verdict === x ? 'on' : ''}">${x}</button>`).join('')}
+        <input placeholder="note (saved when you leave the box)" value="${esc(v.note || '')}" style="flex:1;min-width:200px">
+        <span class="small muted">${v.t ? 'saved ' + esc(v.t.replace('T', ' ')) : ''}</span></div>`;
+    el.querySelectorAll('.verdict button').forEach(b => b.onclick = async () => {
+      const nv = v.verdict === b.dataset.v ? '' : b.dataset.v;
+      try { await api('/api/verdict', {run: s.run, sig: c.sig, verdict: nv}); loadRun(); } catch (e) { alert(e.message); } });
+    el.querySelector('.verdict input').onchange = async e => {
+      try { await api('/api/verdict', {run: s.run, sig: c.sig, note: e.target.value}); root.dataset.key = ''; loadRun(); } catch (er) { alert(er.message); } };
+    el.querySelectorAll('button.copy').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => { b.textContent = 'copied'; setTimeout(() => b.textContent = 'copy', 1200); }));
+    root.appendChild(el);
+  }
+}
+
+// ---------------------------------------------------------------------------------------- start
+async function loadCampaigns(){
+  try {
+    const j = await api('/api/campaigns');
+    $('#cFile').innerHTML = j.campaigns.map(c => `<option value="${esc(c.file)}" title="${esc(c.why)}">${esc(c.file)} (${fmtN(c.trials)} trials, ${c.minutes ?? '?'} min)</option>`).join('');
+  } catch (e) { $('#startMsg').textContent = 'could not list campaigns: ' + e.message; }
+}
+$('#startBtn').onclick = async () => {
+  const body = {file: $('#cFile').value, trials: $('#cTrials').value, minutes: $('#cMinutes').value, workers: $('#cWorkers').value, seed: $('#cSeed').value};
+  $('#startBtn').disabled = true; $('#startMsg').textContent = 'starting…';
+  try { const j = await api('/api/start', body); $('#startMsg').textContent = 'started ' + j.run; await loadRuns(); select(j.run); }
+  catch (e) { $('#startMsg').textContent = 'error: ' + e.message; }
+  finally { $('#startBtn').disabled = false; }
+};
+
+// ---------------------------------------------------------------------------------------- polling
+loadCampaigns();
+loadRuns().then(() => { const r = selected || (runs[0] && runs[0].run); if (r) select(r); });
+setInterval(loadRuns, 3000);
+setInterval(() => { const r = runs.find(x => x.run === selected); if (r && (r.state === 'running' || r.state === 'starting')) loadRun(); }, 2000);
+window.addEventListener('resize', () => lastRunData && renderCharts(lastRunData.status));
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (lastRunData) { renderCharts(lastRunData.status); drawMap(); } });
+</script>
+</body></html>

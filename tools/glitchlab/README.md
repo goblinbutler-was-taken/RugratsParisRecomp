@@ -18,6 +18,7 @@ python tools\glitchlab\lab.py review                 # rebuild the newest run's 
 python tools\glitchlab\lab.py replay work\glitchlab\runs\<run>\candidates\<sig>   # re-run from its own files
 python tools\glitchlab\lab.py states                 # which stage/position each savestate holds
 python tools\glitchlab\lab.py map work\agents\glitch\factory.state --warp 12,16 --rows 0-24
+python tools\glitchlab\lab.py dash                   # live dashboard on http://127.0.0.1:8765/
 python -m unittest discover -s tools\glitchlab\tests -v   # acceptance test: rediscover the known glitches
 ```
 
@@ -31,12 +32,43 @@ time one is found), `build\RugratsParis.ini` (`rom=`), then the old proto-lab lo
 |---|---|
 | `index.html` | the review page: one card per candidate, screenshots, replay commands, verdict buttons (kept in the browser, "export" downloads `queue.jsonl`) |
 | `trials.jsonl` | every trial, boring ones too: params, inputs, flags, score, end position |
-| `summary.json` | throughput, hits per detector, top signatures |
+| `summary.json` | throughput, hits per detector, top signatures (written at the end) |
+| `status.json`, `heat.json` | live progress and level-map heat for the dashboard, rewritten every 2 s and on exit |
+| `map.json` | the decoded collision grid, start cell and baseline path, written once after the baseline |
+| `queue.jsonl` | verdicts given in the dashboard (one line per change; the last line per signature wins) |
+| `stop` | create this file (or press Stop in the dashboard) to end the trial loop cleanly; candidates are still written |
 | `candidates\<sig>\` | `setup.state`, `input.txt`, `at_event.state` (2 frames after the event), `end.state`, `strip.png` (around the event, collision overlay), `overview.png` (whole trial), `ram.csv`, `card.json` |
 
 To look at a glitch yourself: `build\RugratsParis.exe <rom> --load-state <candidate>\at_event.state`, or replay it
 from the start with the `replay_cmd` on its card (same flags as the docs: `--load-state setup.state --warp C,R
 --input input.txt`).
+
+## Dashboard
+
+```
+python tools\glitchlab\lab.py dash                 # then open http://127.0.0.1:8765/
+python tools\glitchlab\lab.py dash --port 8800
+```
+
+A small standard-library web server, reachable from this PC only (127.0.0.1). It lists every run in
+`work\glitchlab\runs`, live ones first, and refreshes the open run every 2 seconds:
+
+- progress bars for trials and minutes against the budget, trials/hour, seconds per trial, workers, flagged
+  trials, signatures and candidates written;
+- trials and detector hits over time (hover for values), hits per detector, and the latest trials;
+- signatures as they are found (new ones flash), with score, hits and the trial and time they first appeared;
+- the level map: collision grid, where trials went (blue, darker = more), where they ended (×), where detectors
+  fired (one colour per detector, filterable), the do-nothing baseline path and the start/warp cells. Hover a cell
+  for its counts;
+- candidate cards with screenshots, replay commands (copy buttons), file links, and real / needs-work / junk
+  verdicts plus a note, saved to `queue.jsonl` in the run folder;
+- **Start campaign** (any file in `campaigns\`, with optional trials, minutes, workers, seed overrides) runs it in a
+  hidden process and logs its console to `work\glitchlab\logs\<run>.log`; **Stop run** asks it to finish the
+  current batch and write its candidates.
+
+Candidates are only written once the trial loop ends, so during a run watch the signature list. Runs made before
+the dashboard existed show their summary and end/flag cells, without time series or the collision map. A run whose
+process died without a final status is shown as crashed.
 
 ## Campaign files
 
