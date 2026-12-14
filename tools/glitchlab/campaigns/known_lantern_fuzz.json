@@ -1,0 +1,10 @@
+{
+ "name": "known_lantern_fuzz",
+ "why": "Known answer: warehouse lantern dupe at F (docs/speedrun-tricks.md). F4.state = lanterns A,B,C,E lit, standing on the F tray. Must flag counter_anomaly on the lantern count (DC00).",
+ "state": "work/agents/round3/lantern-dupe/F4.state",
+ "faithful": false,
+ "frames": 240,
+ "strategy": {"name": "fuzz_macros", "params": {"novelty": 0.3}},
+ "budget": {"trials": 2000, "minutes": 20},
+ "seed": 1
+}

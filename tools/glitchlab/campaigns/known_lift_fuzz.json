@@ -1,0 +1,10 @@
+{
+ "name": "known_lift_fuzz",
+ "why": "Known answer: lift clip-through (docs/glitches.md #2). Fuzz on the lift beam over the machine block; must flag in_wall as he sinks through rows 33-38.",
+ "state": "work/agents/glitch/factory.state",
+ "warp": [23, 32],
+ "frames": 400,
+ "strategy": {"name": "fuzz_macros", "params": {"novelty": 0.3}},
+ "budget": {"trials": 2000, "minutes": 20},
+ "seed": 1
+}

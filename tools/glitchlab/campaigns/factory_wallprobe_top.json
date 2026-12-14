@@ -1,0 +1,10 @@
+{
+ "name": "factory_wallprobe_top",
+ "why": "Wall/overhang probing around the factory start-of-climb ledges (rows 10-24). Setup-only: every trial warps.",
+ "state": "work/agents/glitch/factory.state",
+ "warp": [12, 16],
+ "frames": 700,
+ "strategy": {"name": "wall_probe", "params": {"radius": 10, "per_site": 16}},
+ "budget": {"trials": 3000, "minutes": 30},
+ "seed": 1
+}

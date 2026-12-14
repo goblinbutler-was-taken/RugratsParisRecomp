@@ -1,0 +1,13 @@
+{
+ "name": "cave_start_fuzz",
+ "why": "First real campaign. Cave from the stage-start state (faithful, no warp): lifts and goo pits run on fixed cycles, the Trick Book checked only pit A for the ghost boost and few lift exits. Macro fuzz with novelty search so trials push further into the stage.",
+ "state": "work/agents/levels/sel/id0D.state",
+ "faithful": true,
+ "frames": 1800,
+ "dump_every": 3,
+ "strategy": {"name": "fuzz_macros", "params": {"novelty": 0.7}},
+ "detectors": {"params": {"softlock_frames": 360}},
+ "budget": {"trials": 100000, "minutes": 30},
+ "max_candidates": 30,
+ "seed": 7
+}

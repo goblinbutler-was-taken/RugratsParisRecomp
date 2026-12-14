@@ -1,0 +1,12 @@
+{
+ "name": "example_window_sweep",
+ "why": "Example of a frame-window sweep: the documented wall-climb input (docs/glitches.md #1) with its first jump moved -20..+20 frames and held 10..60 frames. Shows how wide the window is.",
+ "state": "work/agents/glitch/factory.state",
+ "warp": [12, 16],
+ "frames": 800,
+ "strategy": {"name": "window_sweep", "params": {
+   "base": [[0, "-"], [60, "LEFT+B"], [100, "-"], [130, "B"], [170, "-"], [200, "B"], [240, "-"], [270, "B"], [310, "-"], [340, "B"], [380, "-"], [410, "B"], [450, "-"], [480, "B"], [520, "-"]],
+   "sweeps": [{"event": 1, "shift": [-20, 20], "step": 4}, {"event": 1, "hold": [10, 60], "step": 5}]}},
+ "budget": {"trials": 200, "minutes": 10},
+ "seed": 1
+}

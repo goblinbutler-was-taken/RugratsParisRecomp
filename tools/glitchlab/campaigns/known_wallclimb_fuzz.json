@@ -1,0 +1,10 @@
+{
+ "name": "known_wallclimb_fuzz",
+ "why": "Known answer: wall climb into the void (docs/glitches.md #1). Fuzz from the row-17 ledge; must flag in_wall with Tommy ending near y=0.",
+ "state": "work/agents/glitch/factory.state",
+ "warp": [12, 16],
+ "frames": 900,
+ "strategy": {"name": "fuzz_macros", "params": {"novelty": 0.5}},
+ "budget": {"trials": 2000, "minutes": 20},
+ "seed": 1
+}
