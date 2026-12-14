@@ -222,7 +222,8 @@ def height_gain(samples, ctx, plan):
     ground = None
     for s in _live(samples, ctx):
         fy = s['y'] + 48
-        if s['st'] not in (JUMP_ST, FALL_ST):
+        # ground = any state but jump/fall, or a fall with vy 0 (carried by a lift car or standing on an object)
+        if s['st'] not in (JUMP_ST, FALL_ST) or (s['st'] == FALL_ST and s['vy'] == 0):
             ground = fy
             continue
         if ground is not None and ground - fy > limit:
