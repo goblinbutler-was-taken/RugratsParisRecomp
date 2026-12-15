@@ -38,8 +38,26 @@ trials, macro fuzz with 70% novelty extension, 14 workers, 30 minutes.
 | Signature | Hits | What it is | Verdict |
 |---|---|---|---|
 | `in_wall_0D_c8..13r119` (7 signatures, 2 `_deep`) | ~1650 | Jumping up into the solid row-119 platform above the start floor, rising up to 3 rows inside it, then dropping back out below | **Known**: "solids do not exist from below" (the movement rules in `docs/speedrun-tricks.md`), the platform the rat boost goes through. Nothing new. |
-| `height_gain_0D_c8r115`, `c6r114`, `c6r115` | 10 | After a left jump from the start floor Tommy rests at about (64-78, 1857-1872) in the **falling** state with vy 0 for 18+ frames (on the lift by the start, by the screenshots). A jump from there rises **61 px**; a full jump is documented as 46. | **Lead, needs a look.** Either the lift car is moving up when he jumps (normal), or a jump started from a resting fall state gets extra height. Check with `at_event.state` and `--watch C792` (vertical speed) on the jump frames. |
+| `height_gain_0D_c8r115`, `c6r114`, `c6r115` | 10 | A jump that rises 61 px instead of 46, off the rising lift by the start | **Real, small: lift-carry jump** (see below) |
 
+### Lift-carry jump (the 61 px lead, checked by hand)
+
+Land on a rising lift car and **hold B during the 18-frame landing lag** (any frame of it; from the stage start:
+`0 - / 15 RIGHT / 35 LEFT+B / 80 - / 90 B`). The jump starts on the first standing tick, before the car has pulled
+Tommy up to it, and the car's 1 px per tick carry then stays on him for the whole jump and fall, even after he
+moves sideways off the car:
+
+| | B held through the lag | B pressed 2+ ticks after the lag |
+|---|---|---|
+| Rise from takeoff | 61 px (5 px/tick) | 47-50 px (4 px/tick) |
+| Fall speed | 5 px/tick | 6 px/tick |
+| Jump right: lands | 80 px away, 108 frames | 68 px away, 96 frames |
+
+Measured on the first lift (object `C840`, x 72) from the faithful stage-start state. The interpreter (`--interp`)
+gives the same frames (hash logs identical), so it is the game, not the recompiler. Not checked on a second
+emulator, on other lifts, or on a descending car (where the same carry should shorten the jump). It is 12 px of
+extra reach and 15 px of extra height: worth trying where a lift exit is a few pixels short (the L2 early exit in
+`docs/speedrun-tricks.md`), not a skip by itself. Why the carry sticks wasn't traced in the code.
 Replay any of them: `python tools\glitchlab\lab.py replay work\glitchlab\runs\cave_start_fuzz-20261214-151348\candidates\<sig>`.
 
 ### Ruled out (this run)
@@ -67,5 +85,5 @@ Replay any of them: `python tools\glitchlab\lab.py replay work\glitchlab\runs\ca
    the hits.
 2. Cave states further up (`work\agents\round3\cave-warehouse\states\c30/c63/c92/c108/c118`, `L2car*`) to get past
    the start floor; pits D-F for the untested ghost boost.
-3. The 61 px jump lead above.
+3. Try the lift-carry jump at the L1-L4 exits, and trace why the carry sticks (`--watch C782` on the jump frames).
 4. Known-answer states for the gate B skip (cathedral) and the damage double jump (factory arc machine).
